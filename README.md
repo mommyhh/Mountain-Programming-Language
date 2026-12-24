@@ -16,7 +16,8 @@ Mountain 0.2 is powered by the Rhai language engine and supports:
 - Runtime standard packages for math, strings, arrays, maps, and time
 - Source-position diagnostics with line and column information
 - File and input helpers: `read_text`, `write_text`, `file_exists`, `directory_exists`, `read_line`
-- Conversion helpers: `to_number`, `to_text`
+- Conversion helpers: `to_number`, `to_text`, `assert_type`
+- JSON helpers: `json_parse`, `json_stringify`, `json_pretty`
 - `mountain_version()`
 
 Mountain accepts `and`, `or`, and `not` as aliases for boolean operators, and `elif` as an alias for `else if`. Blocks use braces. Semicolons or newlines separate statements.
