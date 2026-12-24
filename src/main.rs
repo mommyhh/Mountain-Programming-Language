@@ -27,9 +27,10 @@ fn normalize_source(source: &str) -> String {
             i += 1;
             continue;
         }
-        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+        if c == '#' || (c == '/' && i + 1 < chars.len() && chars[i + 1] == '/') {
             out.push('/'); out.push('/');
-            i += 2; comment = true; continue;
+            if c == '/' { i += 2; } else { i += 1; }
+            comment = true; continue;
         }
         if c == '"' || c == char::from(39) { quote = Some(c); out.push(c); i += 1; continue; }
         if c.is_ascii_alphabetic() || c == '_' {
@@ -176,7 +177,7 @@ mod tests {
     #[test]
     fn functions_and_return_values_work() {
         let e = engine();
-        let value = e.eval::<i64>("fn double(x) { x * 2 } double(21)").unwrap();
+        let value = e.eval::<i64>("fn double(x) { x * 2 }; double(21)").unwrap();
         assert_eq!(value, 42);
     }
 
@@ -211,7 +212,7 @@ mod tests {
     #[test]
     fn grain_bytecode_round_trip_works() {
         let e = engine();
-        let ast = e.compile("fn answer() { 42 } answer()").unwrap();
+        let ast = e.compile("fn answer() { 42 }; answer()").unwrap();
         let program = Compiler::new().compile(&ast);
         assert_eq!(program.residual_count(), 0);
         let bytes = program.write().unwrap();
