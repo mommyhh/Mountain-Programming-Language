@@ -207,7 +207,7 @@ fn register_standard_library(engine: &mut Engine) {
         if v.is_unit() { "null" } else if v.is_bool() { "bool" }
         else if v.is_int() { "int" } else if v.is_float() { "float" }
         else if v.is_string() { "string" } else if v.is_array() { "list" }
-        else if v.is_map() { "dictionary" } else if v.type_name() == "Tuple" { "tuple" } else { v.type_name() }.to_string()
+        else if v.is_map() { "dictionary" } else if v.clone().try_cast::<MountainTuple>().is_some() { "tuple" } else { v.type_name() }.to_string()
     });
     engine.register_fn("str", |v: Dynamic| v.to_string());
     engine.register_fn("int", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
@@ -270,7 +270,7 @@ fn register_standard_library(engine: &mut Engine) {
         let actual = if value.is_unit() { "null" } else if value.is_bool() { "bool" }
             else if value.is_int() { "int" } else if value.is_float() { "float" }
             else if value.is_string() { "string" } else if value.is_array() { "list" }
-            else if value.is_map() { "dictionary" } else if value.type_name() == "Tuple" { "tuple" } else { value.type_name() };
+            else if value.is_map() { "dictionary" } else if value.clone().try_cast::<MountainTuple>().is_some() { "tuple" } else { value.type_name() };
         if actual == expected { Ok(value) }
         else { Err(format!("type error: expected {expected}, got {actual}").into()) }
     });
