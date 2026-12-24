@@ -42,6 +42,8 @@ while count < 3 {
 - Grain bytecode compilation and VM execution, with residual AST checks.
 - Standard helpers: `len`, `type`, `str`, `int`, `float`, `bool`, `range`, `enumerate`, `sum`, `abs`, and `round`.
 - File and input helpers: `read_text`, `write_text`, `file_exists`, `directory_exists`, and `read_line`.
+- JSON parsing and serialization with `json_parse`, `json_stringify`, and `json_pretty`.
+- Runtime type assertions using `assert_type(value, expected_type)`.
 - Interactive REPL using `mountain repl`.
 - Starter project generation using `mountain init`.
 - Source-position information from the underlying parser/runtime.
@@ -63,7 +65,7 @@ mountain init
 
 The following items are not claimed as complete: default function parameters, a dedicated tuple type, full Python-style string interpolation, a standalone Mountain-owned lexer/parser/AST/runtime, a Mountain-native package registry, and comprehensive parity tests for every standard-library operation in both interpreter and VM execution.
 
-The additional roadmap (classes, inheritance, interfaces/traits, structured exception handling, async/concurrency, iterators/generators, pattern matching, type annotations, static type checking, native Rust extensions, package registry, formatter and linter) is future work and is not part of the currently implemented 0.2.0 feature set.
+The additional roadmap (classes, inheritance, interfaces/traits, structured exception handling, async/concurrency, iterators/generators, pattern matching, type annotations, static type checking, native Rust extensions, package registry, formatter and linter) is future work and is not part of the currently implemented 0.2.0 feature set. Rhai intentionally omits several advanced constructs including inheritance, async and concurrency, so delivering these requires replacing or substantially extending the current embedded engine rather than simply enabling a configuration flag.
 
 ## Tests and release checks
 
