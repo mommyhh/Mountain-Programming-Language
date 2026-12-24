@@ -364,8 +364,103 @@ fn init_project() -> Result<(), String> {
     Ok(())
 }
 
+
+
+fn format_source(source: &str) -> String {
+    let mut output = String::new();
+    let mut blank_lines = 0usize;
+    for line in source.lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            blank_lines += 1;
+            if blank_lines <= 1 { output.push('\n'); }
+        } else {
+            blank_lines = 0;
+            output.push_str(line);
+            output.push('\n');
+        }
+    }
+    if !output.ends_with('\n') { output.push('\n'); }
+    output
+}
+
+fn lint_source(source: &str, filename: &str, base: &Path) -> Result<Vec<String>, String> {
+    let normalized = normalize_source(source);
+    let expanded = expand_default_parameters(&normalized)?;
+    make_engine(base).compile(&expanded)
+        .map_err(|error| format!("{filename}: {error}"))?;
+    let mut warnings = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let number = index + 1;
+        if line.ends_with(' ') || line.ends_with('\t') {
+            warnings.push(format!("{filename}:{number}: trailing whitespace"));
+        }
+        if line.contains('\t') {
+            warnings.push(format!("{filename}:{number}: tab character; use spaces"));
+        }
+        if line.chars().count() > 120 {
+            warnings.push(format!("{filename}:{number}: line exceeds 120 characters"));
+        }
+    }
+    Ok(warnings)
+}
+
+fn package_command(args: &[String]) -> Result<(), String> {
+    match args.get(0).map(String::as_str) {
+        Some("add") if args.len() == 3 => {
+            let name = &args[1];
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                return Err("package names may contain only letters, numbers, '_' and '-'".into());
+            }
+            let source = PathBuf::from(&args[2]);
+            if source.extension().and_then(|x| x.to_str()) != Some("mtn") {
+                return Err("local packages must be Mountain .mtn files".into());
+            }
+            let destination = PathBuf::from(format!("{name}.mtn"));
+            fs::copy(&source, &destination).map_err(|e| format!("cannot add package {}: {e}", source.display()))?;
+            let manifest = Path::new("mountain.toml");
+            if !manifest.exists() { init_project()?; }
+            let mut text = fs::read_to_string(manifest).map_err(|e| e.to_string())?;
+            if !text.contains("[dependencies]") { text.push_str("\n[dependencies]\n"); }
+            let entry = format!("{name} = \"file:{}\"\n", source.display());
+            if !text.lines().any(|line| line.starts_with(&format!("{name} ="))) { text.push_str(&entry); }
+            fs::write(manifest, text).map_err(|e| e.to_string())?;
+            println!("Added local package '{name}' as {name}.mtn");
+            Ok(())
+        }
+        Some("remove") if args.len() == 2 => {
+            let name = &args[1];
+            let module = PathBuf::from(format!("{name}.mtn"));
+            if module.exists() { fs::remove_file(&module).map_err(|e| e.to_string())?; }
+            let manifest = Path::new("mountain.toml");
+            if manifest.exists() {
+                let text = fs::read_to_string(manifest).map_err(|e| e.to_string())?;
+                let filtered = text.lines().filter(|line| !line.starts_with(&format!("{name} ="))).collect::<Vec<_>>().join("\n") + "\n";
+                fs::write(manifest, filtered).map_err(|e| e.to_string())?;
+            }
+            println!("Removed local package '{name}'");
+            Ok(())
+        }
+        Some("list") => {
+            let manifest = Path::new("mountain.toml");
+            if !manifest.exists() { println!("No mountain.toml manifest found."); return Ok(()); }
+            let text = fs::read_to_string(manifest).map_err(|e| e.to_string())?;
+            let mut in_dependencies = false;
+            let mut found = false;
+            for line in text.lines() {
+                if line.trim() == "[dependencies]" { in_dependencies = true; continue; }
+                if line.trim().starts_with('[') { in_dependencies = false; }
+                if in_dependencies && line.contains('=') { println!("{}", line.trim()); found = true; }
+            }
+            if !found { println!("No local dependencies declared."); }
+            Ok(())
+        }
+        _ => Err("usage: mountain pkg add <name> <file.mtn> | pkg remove <name> | pkg list".into())
+    }
+}
+
 fn usage() {
-    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain repl                 Start the interactive REPL\n  mountain init                 Create a starter project\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
+    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain repl                 Start the interactive REPL\n  mountain init                 Create a starter project\n  mountain fmt <file.mtn>       Format whitespace in a source file\n  mountain lint <file.mtn>      Check syntax and style warnings\n  mountain pkg list             List local package dependencies\n  mountain pkg add <name> <file.mtn>  Add a local module package\n  mountain pkg remove <name>    Remove a local module package\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
 }
 
 fn main() {
@@ -376,6 +471,22 @@ fn main() {
             "help" | "--help" | "-h" => { usage(); Ok(()) }
             "repl" => run_repl(),
             "init" => init_project(),
+            "fmt" if args.len() == 3 => {
+                let path = PathBuf::from(&args[2]);
+                let source = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                fs::write(&path, format_source(&source)).map_err(|e| e.to_string())?;
+                println!("Formatted {}", path.display());
+                Ok(())
+            }
+            "lint" if args.len() == 3 => {
+                let path = PathBuf::from(&args[2]);
+                let source = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                let warnings = lint_source(&source, &path.display().to_string(), &source_base(&path))?;
+                if warnings.is_empty() { println!("No lint warnings."); }
+                else { for warning in warnings { println!("warning: {warning}"); } }
+                Ok(())
+            }
+            "pkg" => package_command(&args[2..]),
             "run" | "check" | "compile" if args.len() == 3 => {
                 let input = PathBuf::from(&args[2]);
                 let source = fs::read_to_string(&input)
@@ -456,6 +567,15 @@ mod tests {
         assert_eq!(e.eval::<i64>("tuple_get(tuple([10, 20, 30]), 1)").unwrap(), 20);
         assert_eq!(e.eval::<i64>("tuple_len(tuple([1, 2, 3]))").unwrap(), 3);
         assert_eq!(e.eval::<String>("type(tuple([1, 2]))").unwrap(), "tuple");
+    }
+
+
+    #[test]
+    fn formatter_and_linter_work() {
+        let formatted = format_source("let x = 1;   \n\n\nprint(x);");
+        assert_eq!(formatted, "let x = 1;\n\nprint(x);\n");
+        let warnings = lint_source("let x = 1;  \n", "test.mtn", Path::new(".")).unwrap();
+        assert!(warnings.iter().any(|warning| warning.contains("trailing whitespace")));
     }
 
     #[test]
