@@ -1,0 +1,4 @@
+// Imported module example. Modules use the .mtn extension.
+fn square(value) {
+    value * value
+}
