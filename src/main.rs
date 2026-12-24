@@ -3,6 +3,55 @@ use std::{env, fs, io, path::{Path, PathBuf}, process};
 
 const PACKAGE_HEADER: &str = "MOUNTAIN_PROGRAM_2";
 
+/// Translate Mountain's friendlier branch and boolean keywords without
+/// changing string literals or line comments.
+fn normalize_source(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut comment = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if comment {
+            out.push(c);
+            if c == '\n' { comment = false; }
+            i += 1;
+            continue;
+        }
+        if let Some(q) = quote {
+            out.push(c);
+            if escaped { escaped = false; }
+            else if c == char::from(92) { escaped = true; }
+            else if c == q { quote = None; }
+            i += 1;
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            out.push('/'); out.push('/');
+            i += 2; comment = true; continue;
+        }
+        if c == '"' || c == char::from(39) { quote = Some(c); out.push(c); i += 1; continue; }
+        if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') { i += 1; }
+            let word: String = chars[start..i].iter().collect();
+            match word.as_str() {
+                "elif" => out.push_str("else if"),
+                "and" => out.push_str("&&"),
+                "or" => out.push_str("||"),
+                "not" => out.push('!'),
+                _ => out.push_str(&word),
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 fn make_engine(base: &Path) -> Engine {
     let mut engine = Engine::new();
     engine.set_max_operations(2_000_000);
@@ -87,6 +136,7 @@ fn main() {
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 let base = source_base(&input);
                 let engine = make_engine(&base);
+                let source = normalize_source(&source);
                 engine.compile(&source)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 if args[1] == "check" {
@@ -108,7 +158,7 @@ fn main() {
                 let package = fs::read_to_string(&input)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 let source = decode_source(&package)?;
-                run_source(&source, &input.display().to_string(), &source_base(&input))
+                run_source(&normalize_source(&source), &input.display().to_string(), &source_base(&input))
             }
             _ => { usage(); Err("invalid command or arguments".into()) }
         }
@@ -130,8 +180,8 @@ mod tests {
     #[test]
     fn booleans_comparisons_and_logic_work() {
         let e = engine();
-        assert!(e.eval::<bool>("true && (4 > 2) && !(3 == 9)").unwrap());
-        assert!(!e.eval::<bool>("false || (2 > 5)").unwrap());
+        assert!(e.eval::<bool>(&normalize_source("true and (4 > 2) and not (3 == 9)")).unwrap());
+        assert!(!e.eval::<bool>(&normalize_source("false or (2 > 5)")).unwrap());
     }
 
     #[test]
