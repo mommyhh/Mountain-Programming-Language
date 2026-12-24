@@ -310,6 +310,18 @@ mod tests {
     }
 
     #[test]
+    fn standard_library_helpers_work() {
+        let e = engine();
+        assert_eq!(e.eval::<i64>("len(\"hello\")").unwrap(), 5);
+        assert_eq!(e.eval::<i64>("len([1, 2, 3])").unwrap(), 3);
+        assert_eq!(e.eval::<i64>("int(\"42\")").unwrap(), 42);
+        assert_eq!(e.eval::<String>("type(true)").unwrap(), "bool");
+        assert_eq!(e.eval::<f64>("sum([1, 2, 3, 4])").unwrap(), 10.0);
+        assert_eq!(e.eval::<i64>("round(3.6)").unwrap(), 4);
+        assert_eq!(e.eval::<i64>("range(5).len").unwrap(), 5);
+    }
+
+    #[test]
     fn grain_bytecode_round_trip_works() {
         let e = engine();
         let ast = e.compile("fn answer() { 42 }; answer()").unwrap();
