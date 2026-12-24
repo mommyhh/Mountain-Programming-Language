@@ -102,6 +102,30 @@ print(math::square(7));
 
 Modules are resolved from the entry file's directory and use the `.mtn` extension.
 
+## Interactive REPL
+
+Start an interactive Mountain session with persistent variables:
+
+```bash
+cargo run -- repl
+```
+
+Use `:help` for REPL commands and `:quit` to exit.
+
+## Create a starter project
+
+Run:
+
+```bash
+cargo run -- init
+```
+
+This creates `mountain.toml` and `src/main.mtn` without overwriting existing files.
+
+## Standard-library helpers
+
+Mountain provides `len`, `type`, `str`, `int`, `float`, `bool`, `range`, `enumerate`, `sum`, `abs`, and `round`, alongside the file and input helpers listed above. Rhai's built-in language packages provide additional collection, string, math, and time functionality.
+
 ## Build a release executable
 
 ```bash
