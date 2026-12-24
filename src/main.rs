@@ -1,5 +1,5 @@
-use rhai::{module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
-use std::{env, fs, io::{self, Write}, path::{Path, PathBuf}, process};
+use rhai::{module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult};
+use std::{env, fs, io, path::{Path, PathBuf}, process};
 
 const PACKAGE_HEADER: &str = "MOUNTAIN_PROGRAM_2";
 
@@ -24,7 +24,7 @@ fn make_engine(base: &Path) -> Engine {
     engine.register_fn("read_line", || -> Result<String, Box<EvalAltResult>> {
         let mut value = String::new();
         io::stdin().read_line(&mut value).map_err(|e| format!("input: {e}").into())?;
-        while value.ends_with(['\n', '\r']) { value.pop(); }
+        while matches!(value.chars().last(), Some('\n' | '\r')) { value.pop(); }
         Ok(value)
     });
     engine.register_fn("to_number", |value: Dynamic| -> Result<f64, Box<EvalAltResult>> {
