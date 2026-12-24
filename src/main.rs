@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(e.eval::<String>("type(true)").unwrap(), "bool");
         assert_eq!(e.eval::<f64>("sum([1, 2, 3, 4])").unwrap(), 10.0);
         assert_eq!(e.eval::<i64>("round(3.6)").unwrap(), 4);
-        assert_eq!(e.eval::<i64>("range(5).len").unwrap(), 5);
+        assert_eq!(e.eval::<i64>("len(range(5))").unwrap(), 5);
     }
 
     #[test]
