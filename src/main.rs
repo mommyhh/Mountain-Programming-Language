@@ -1,7 +1,6 @@
-use rhai::{module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult};
+use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
 
-const PACKAGE_HEADER: &str = "MOUNTAIN_PROGRAM_2";
 
 /// Translate Mountain's friendlier branch and boolean keywords without
 /// changing string literals or line comments.
@@ -89,25 +88,6 @@ fn make_engine(base: &Path) -> Engine {
     engine
 }
 
-fn encode_source(source: &str) -> String {
-    let hex: String = source.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
-    format!("{PACKAGE_HEADER}\n{hex}\n")
-}
-
-fn decode_source(package: &str) -> Result<String, String> {
-    let mut lines = package.lines();
-    if lines.next() != Some(PACKAGE_HEADER) {
-        return Err("not a Mountain 0.2 program package".into());
-    }
-    let hex = lines.next().ok_or("program package has no source payload")?;
-    if hex.len() % 2 != 0 { return Err("invalid program package payload".into()); }
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    for i in (0..hex.len()).step_by(2) {
-        bytes.push(u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| "invalid program package payload")?);
-    }
-    String::from_utf8(bytes).map_err(|_| "program package is not valid UTF-8".into())
-}
-
 fn source_base(path: &Path) -> PathBuf {
     path.parent().filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new(".")).to_path_buf()
@@ -121,7 +101,7 @@ fn run_source(source: &str, filename: &str, base: &Path) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Package a validated program as .mtbc\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
+    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
 }
 
 fn main() {
@@ -137,7 +117,7 @@ fn main() {
                 let base = source_base(&input);
                 let engine = make_engine(&base);
                 let source = normalize_source(&source);
-                engine.compile(&source)
+                let ast = engine.compile(&source)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 if args[1] == "check" {
                     println!("Syntax OK: {}", input.display());
@@ -145,20 +125,29 @@ fn main() {
                 }
                 if args[1] == "compile" {
                     let output = input.with_extension("mtbc");
-                    fs::write(&output, encode_source(&source))
+                    let program = Compiler::new().compile(&ast);
+                    if program.residual_count() != 0 {
+                        return Err(format!("{}: this program contains features that cannot be lowered to Mountain bytecode", input.display()));
+                    }
+                    let bytes = program.write().map_err(|e| format!("bytecode serialization failed: {e}"))?;
+                    fs::write(&output, bytes)
                         .map_err(|e| format!("{}: {e}", output.display()))?;
-                    println!("Packaged {} -> {}", input.display(), output.display());
-                    println!("Note: .mtbc is currently a validated source package, not native machine bytecode.");
+                    println!("Compiled {} -> {}", input.display(), output.display());
                     return Ok(());
                 }
                 run_source(&source, &input.display().to_string(), &base)
             }
             "exec" if args.len() == 3 => {
                 let input = PathBuf::from(&args[2]);
-                let package = fs::read_to_string(&input)
+                let bytes = fs::read(&input)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
-                let source = decode_source(&package)?;
-                run_source(&normalize_source(&source), &input.display().to_string(), &source_base(&input))
+                let program = Program::read(&bytes)
+                    .map_err(|e| format!("{}: invalid or incompatible Mountain bytecode: {e}", input.display()))?;
+                let engine = make_engine(&source_base(&input));
+                let mut vm = Vm::new(&engine);
+                vm.eval(&program)
+                    .map(|_| ())
+                    .map_err(|e| format!("{}: {e}", input.display()))
             }
             _ => { usage(); Err("invalid command or arguments".into()) }
         }
