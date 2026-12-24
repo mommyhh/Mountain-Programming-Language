@@ -406,6 +406,16 @@ fn lint_source(source: &str, filename: &str, base: &Path) -> Result<Vec<String>,
     Ok(warnings)
 }
 
+
+fn local_registry_root() -> Result<PathBuf, String> {
+    let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))
+        .ok_or_else(|| "cannot locate the user home directory".to_string())?;
+    Ok(PathBuf::from(home).join(".mountain").join("registry"))
+}
+fn valid_package_part(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 fn package_command(args: &[String]) -> Result<(), String> {
     match args.get(0).map(String::as_str) {
         Some("add") if args.len() == 3 => {
@@ -442,6 +452,50 @@ fn package_command(args: &[String]) -> Result<(), String> {
             println!("Removed local package '{name}'");
             Ok(())
         }
+        Some("publish") if args.len() == 4 => {
+            let (name, version, source) = (&args[1], &args[2], PathBuf::from(&args[3]));
+            if !valid_package_part(name) || !valid_package_part(version) { return Err("invalid package name or version".into()); }
+            if source.extension().and_then(|x| x.to_str()) != Some("mtn") { return Err("only .mtn source files can be published".into()); }
+            let destination = local_registry_root()?.join(name).join(format!("{version}.mtn"));
+            if let Some(parent) = destination.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            fs::copy(&source, &destination).map_err(|e| format!("cannot publish package: {e}"))?;
+            println!("Published {name}@{version} to the local registry at {}", destination.display());
+            Ok(())
+        }
+        Some("install") if args.len() == 3 => {
+            let (name, version) = (&args[1], &args[2]);
+            if !valid_package_part(name) || !valid_package_part(version) { return Err("invalid package name or version".into()); }
+            let source = local_registry_root()?.join(name).join(format!("{version}.mtn"));
+            if !source.is_file() { return Err(format!("package {name}@{version} is not in the local registry")); }
+            fs::copy(&source, format!("{name}.mtn")).map_err(|e| e.to_string())?;
+            let manifest = Path::new("mountain.toml");
+            if !manifest.exists() { init_project()?; }
+            let mut text = fs::read_to_string(manifest).map_err(|e| e.to_string())?;
+            if !text.contains("[dependencies]") { text.push_str("\n[dependencies]\n"); }
+            if !text.lines().any(|line| line.starts_with(&format!("{name} ="))) { text.push_str(&format!("{name} = \"{version}\"\n")); }
+            fs::write(manifest, text).map_err(|e| e.to_string())?;
+            println!("Installed {name}@{version} from the local registry");
+            Ok(())
+        }
+        Some("search") => {
+            let query = args.get(1).map(String::as_str).unwrap_or("");
+            let root = local_registry_root()?;
+            if !root.exists() { println!("The local package registry is empty."); return Ok(()); }
+            let mut found = false;
+            for entry in fs::read_dir(&root).map_err(|e| e.to_string())?.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !name.contains(query) || !entry.path().is_dir() { continue; }
+                for version in fs::read_dir(entry.path()).map_err(|e| e.to_string())?.flatten() {
+                    if version.path().extension().and_then(|x| x.to_str()) == Some("mtn") {
+                        let version_name = version.file_name().to_string_lossy().trim_end_matches(".mtn").to_string();
+                        println!("{name}@{version_name}");
+                        found = true;
+                    }
+                }
+            }
+            if !found { println!("No matching local packages."); }
+            Ok(())
+        }
         Some("list") => {
             let manifest = Path::new("mountain.toml");
             if !manifest.exists() { println!("No mountain.toml manifest found."); return Ok(()); }
@@ -456,12 +510,12 @@ fn package_command(args: &[String]) -> Result<(), String> {
             if !found { println!("No local dependencies declared."); }
             Ok(())
         }
-        _ => Err("usage: mountain pkg add <name> <file.mtn> | pkg remove <name> | pkg list".into())
+        _ => Err("usage: mountain pkg add <name> <file.mtn> | pkg remove <name> | pkg list | pkg publish <name> <version> <file.mtn> | pkg install <name> <version> | pkg search [query]".into())
     }
 }
 
 fn usage() {
-    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain repl                 Start the interactive REPL\n  mountain init                 Create a starter project\n  mountain fmt <file.mtn>       Format whitespace in a source file\n  mountain lint <file.mtn>      Check syntax and style warnings\n  mountain pkg list             List local package dependencies\n  mountain pkg add <name> <file.mtn>  Add a local module package\n  mountain pkg remove <name>    Remove a local module package\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
+    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain repl                 Start the interactive REPL\n  mountain init                 Create a starter project\n  mountain fmt <file.mtn>       Format whitespace in a source file\n  mountain lint <file.mtn>      Check syntax and style warnings\n  mountain pkg list             List project package dependencies\n  mountain pkg publish <name> <version> <file.mtn>  Publish to local registry\n  mountain pkg install <name> <version>  Install from local registry\n  mountain pkg search [query]   Search local registry\n  mountain pkg add <name> <file.mtn>  Add a local module package\n  mountain pkg remove <name>    Remove a local module package\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
 }
 
 fn main() {
