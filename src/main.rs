@@ -343,7 +343,8 @@ fn run_repl() -> Result<(), String> {
         if line.is_empty() { continue; }
         if line == ":quit" || line == ":exit" { break; }
         if line == ":help" { println!("Enter Mountain code. Commands: :help, :quit"); continue; }
-        let expanded = expand_default_parameters(line).unwrap_or_else(|error| { eprintln!("error: {error}"); line.to_string() });
+        let typed = strip_type_annotations(line).unwrap_or_else(|error| { eprintln!("error: {error}"); line.to_string() });
+        let expanded = expand_default_parameters(&typed).unwrap_or_else(|error| { eprintln!("error: {error}"); line.to_string() });
         match engine.eval_with_scope::<Dynamic>(&mut scope, &expanded) {
             Ok(value) if !value.is_unit() => println!("{value}"),
             Ok(_) => {},
@@ -367,6 +368,50 @@ fn init_project() -> Result<(), String> {
 
 
 
+
+fn literal_type(expression: &str) -> Option<&'static str> {
+    let value = expression.trim().trim_end_matches(';').trim();
+    if value.starts_with('"') || value.starts_with('\'') { Some("string") }
+    else if value == "true" || value == "false" { Some("bool") }
+    else if value == "null" { Some("null") }
+    else if value.starts_with("tuple(") { Some("tuple") }
+    else if value.starts_with('[') { Some("list") }
+    else if value.starts_with("#{") { Some("dictionary") }
+    else if value.parse::<i64>().is_ok() { Some("int") }
+    else if value.parse::<f64>().is_ok() { Some("float") }
+    else { None }
+}
+
+/// Validate literal initializers and erase variable annotations before handing
+/// the remaining syntax to the embedded runtime.
+fn strip_type_annotations(source: &str) -> Result<String, String> {
+    let mut output = String::new();
+    for (index, line) in source.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if !(trimmed.starts_with("let ") || trimmed.starts_with("const ")) {
+            output.push_str(line); output.push('\n'); continue;
+        }
+        let Some(equal) = line.find('=') else { output.push_str(line); output.push('\n'); continue; };
+        let Some(colon) = line[..equal].find(':') else { output.push_str(line); output.push('\n'); continue; };
+        let annotation = line[colon + 1..equal].trim();
+        let expression = line[equal + 1..].trim();
+        let inferred = literal_type(expression);
+        let compatible = match (annotation, inferred) {
+            ("number", Some("int" | "float")) => true,
+            ("any", _) => true,
+            (expected, Some(actual)) => expected == actual,
+            (_, None) => true,
+        };
+        if !compatible {
+            return Err(format!("static type error at line {}: expected {}, got {}", index + 1, annotation, inferred.unwrap()));
+        }
+        output.push_str(&line[..colon]);
+        output.push_str(&line[equal..]);
+        output.push('\n');
+    }
+    Ok(output)
+}
+
 fn format_source(source: &str) -> String {
     let mut output = String::new();
     let mut blank_lines = 0usize;
@@ -387,6 +432,7 @@ fn format_source(source: &str) -> String {
 
 fn lint_source(source: &str, filename: &str, base: &Path) -> Result<Vec<String>, String> {
     let normalized = normalize_source(source);
+    let normalized = strip_type_annotations(&normalized)?;
     let expanded = expand_default_parameters(&normalized)?;
     make_engine(base).compile(&expanded)
         .map_err(|error| format!("{filename}: {error}"))?;
@@ -549,6 +595,7 @@ fn main() {
                 let base = source_base(&input);
                 let engine = make_engine(&base);
                 let source = normalize_source(&source);
+                let source = strip_type_annotations(&source)?;
                 let source = expand_default_parameters(&source)?;
                 let ast = engine.compile(&source)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
@@ -631,6 +678,14 @@ mod tests {
         assert_eq!(formatted, "let x = 1;\n\nprint(x);\n");
         let warnings = lint_source("let x = 1;  \n", "test.mtn", Path::new(".")).unwrap();
         assert!(warnings.iter().any(|warning| warning.contains("trailing whitespace")));
+    }
+
+
+    #[test]
+    fn basic_static_type_annotations_work() {
+        assert!(strip_type_annotations("let age: int = 14;").is_ok());
+        assert!(strip_type_annotations("let age: string = 14;").is_err());
+        assert!(strip_type_annotations("let score: number = 4.5;").is_ok());
     }
 
     #[test]
