@@ -52,6 +52,66 @@ fn normalize_source(source: &str) -> String {
     out
 }
 
+
+fn register_standard_library(engine: &mut Engine) {
+    engine.register_fn("len", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
+        if let Some(x) = v.clone().try_cast::<String>() { Ok(x.chars().count() as i64) }
+        else if let Some(x) = v.clone().try_cast::<rhai::Array>() { Ok(x.len() as i64) }
+        else if let Some(x) = v.try_cast::<rhai::Map>() { Ok(x.len() as i64) }
+        else { Err("len expects a string, list, or dictionary".into()) }
+    });
+    engine.register_fn("type", |v: Dynamic| -> String {
+        if v.is_unit() { "null" } else if v.is_bool() { "bool" }
+        else if v.is_int() { "int" } else if v.is_float() { "float" }
+        else if v.is_string() { "string" } else if v.is_array() { "list" }
+        else if v.is_map() { "dictionary" } else { v.type_name() }.to_string()
+    });
+    engine.register_fn("str", |v: Dynamic| v.to_string());
+    engine.register_fn("int", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
+        if let Some(x) = v.clone().try_cast::<i64>() { Ok(x) }
+        else if let Some(x) = v.clone().try_cast::<f64>() { Ok(x as i64) }
+        else if let Some(x) = v.try_cast::<String>() { x.parse().map_err(|_| format!("cannot convert '{x}' to int").into()) }
+        else { Err("int expects a number or numeric string".into()) }
+    });
+    engine.register_fn("float", |v: Dynamic| -> Result<f64, Box<EvalAltResult>> {
+        if let Some(x) = v.clone().try_cast::<f64>() { Ok(x) }
+        else if let Some(x) = v.clone().try_cast::<i64>() { Ok(x as f64) }
+        else if let Some(x) = v.try_cast::<String>() { x.parse().map_err(|_| format!("cannot convert '{x}' to float").into()) }
+        else { Err("float expects a number or numeric string".into()) }
+    });
+    engine.register_fn("bool", |v: Dynamic| -> bool {
+        if v.is_unit() { false }
+        else if let Some(x) = v.clone().try_cast::<bool>() { x }
+        else if let Some(x) = v.clone().try_cast::<i64>() { x != 0 }
+        else if let Some(x) = v.clone().try_cast::<f64>() { x != 0.0 }
+        else if let Some(x) = v.clone().try_cast::<String>() { !x.is_empty() }
+        else if let Some(x) = v.clone().try_cast::<rhai::Array>() { !x.is_empty() }
+        else if let Some(x) = v.try_cast::<rhai::Map>() { !x.is_empty() } else { true }
+    });
+    engine.register_fn("range", |end: i64| -> Result<rhai::Array, Box<EvalAltResult>> {
+        if !(0..=100_000).contains(&end) { return Err("range supports 0..=100000".into()); }
+        Ok((0..end).map(Dynamic::from).collect())
+    });
+    engine.register_fn("range", |start: i64, end: i64| -> Result<rhai::Array, Box<EvalAltResult>> {
+        if end.saturating_sub(start).unsigned_abs() > 100_000 { return Err("range may contain at most 100000 items".into()); }
+        let values: Vec<i64> = if start <= end { (start..end).collect() } else { (end+1..=start).rev().collect() };
+        Ok(values.into_iter().map(Dynamic::from).collect())
+    });
+    engine.register_fn("enumerate", |values: rhai::Array| -> rhai::Array {
+        values.into_iter().enumerate().map(|(i, v)| Dynamic::from_array(vec![Dynamic::from(i as i64), v])).collect()
+    });
+    engine.register_fn("sum", |values: rhai::Array| -> Result<f64, Box<EvalAltResult>> {
+        values.into_iter().try_fold(0.0, |total, v| {
+            if let Some(x) = v.clone().try_cast::<i64>() { Ok(total + x as f64) }
+            else if let Some(x) = v.try_cast::<f64>() { Ok(total + x) }
+            else { Err("sum expects a list of numbers".into()) }
+        })
+    });
+    engine.register_fn("abs", |v: i64| -> Result<i64, Box<EvalAltResult>> { v.checked_abs().ok_or_else(|| "abs overflow".into()) });
+    engine.register_fn("abs", |v: f64| v.abs());
+    engine.register_fn("round", |v: f64| v.round() as i64);
+}
+
 fn make_engine(base: &Path) -> Engine {
     let mut engine = Engine::new();
     engine.set_max_operations(2_000_000);
@@ -62,6 +122,7 @@ fn make_engine(base: &Path) -> Engine {
     let resolver = FileModuleResolver::new_with_path_and_extension(base, "mtn");
     engine.set_module_resolver(resolver);
 
+    register_standard_library(&mut engine);
     engine.register_fn("read_text", |path: &str| -> Result<String, Box<EvalAltResult>> {
         fs::read_to_string(path).map_err(|e| format!("read_text('{path}'): {e}").into())
     });
@@ -101,8 +162,45 @@ fn run_source(source: &str, filename: &str, base: &Path) -> Result<(), String> {
         .map_err(|e| format!("{filename}: {e}"))
 }
 
+
+fn run_repl() -> Result<(), String> {
+    use std::io::Write;
+    let engine = make_engine(Path::new("."));
+    let mut scope = Scope::new();
+    println!("Mountain 0.2.0 interactive shell (:help, :quit)");
+    let stdin = io::stdin();
+    loop {
+        print!("mtn> ");
+        io::stdout().flush().map_err(|e| e.to_string())?;
+        let mut line = String::new();
+        if stdin.read_line(&mut line).map_err(|e| e.to_string())? == 0 { break; }
+        let line = line.trim();
+        if line.is_empty() { continue; }
+        if line == ":quit" || line == ":exit" { break; }
+        if line == ":help" { println!("Enter Mountain code. Commands: :help, :quit"); continue; }
+        match engine.eval_with_scope::<Dynamic>(&mut scope, line) {
+            Ok(value) if !value.is_unit() => println!("{value}"),
+            Ok(_) => {},
+            Err(error) => eprintln!("error: {error}"),
+        }
+    }
+    Ok(())
+}
+
+fn init_project() -> Result<(), String> {
+    fs::create_dir_all("src").map_err(|e| e.to_string())?;
+    if !Path::new("mountain.toml").exists() {
+        fs::write("mountain.toml", "[package]\nname = \"my-mountain-project\"\nversion = \"0.1.0\"\nmain = \"src/main.mtn\"\n").map_err(|e| e.to_string())?;
+    }
+    if !Path::new("src/main.mtn").exists() {
+        fs::write("src/main.mtn", "print(\"Hello from Mountain!\");\n").map_err(|e| e.to_string())?;
+    }
+    println!("Created Mountain project files.");
+    Ok(())
+}
+
 fn usage() {
-    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
+    println!("Mountain 0.2.0 — Rust-powered programming language\n\nUSAGE:\n  mountain run <file.mtn>       Run a Mountain source file\n  mountain check <file.mtn>     Check syntax without running it\n  mountain compile <file.mtn>   Compile to native .mtbc bytecode\n  mountain exec <file.mtbc>     Run a packaged program\n  mountain repl                 Start the interactive REPL\n  mountain init                 Create a starter project\n  mountain help                 Show this help\n\nMountain uses Rhai's expression syntax. See README.md for examples.");
 }
 
 fn main() {
@@ -111,6 +209,8 @@ fn main() {
         if args.len() < 2 { usage(); return Ok(()); }
         match args[1].as_str() {
             "help" | "--help" | "-h" => { usage(); Ok(()) }
+            "repl" => run_repl(),
+            "init" => init_project(),
             "run" | "check" | "compile" if args.len() == 3 => {
                 let input = PathBuf::from(&args[2]);
                 let source = fs::read_to_string(&input)
