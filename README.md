@@ -59,6 +59,10 @@ print(answer)
 
 Statements are currently one per line. Strings support `\\n` and `\\t` escapes.
 
+## Mountain 0.2 language specification
+
+The planned 0.2 syntax, runtime requirements, standard-library baseline, diagnostics, and release checklist are documented in [`docs/MOUNTAIN_0.2_SPEC.md`](docs/MOUNTAIN_0.2_SPEC.md). This specification does not mean those features are implemented yet; the current executable remains the 0.1 prototype until the interpreter, compiler, VM, and tests are upgraded.
+
 ## Roadmap
 
 - [x] Lexer and parser
