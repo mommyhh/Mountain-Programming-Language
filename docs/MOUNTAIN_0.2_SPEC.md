@@ -1,97 +1,70 @@
-# Mountain 0.2 language specification
+# Mountain 0.2.0 language specification
 
-This document defines the planned 0.2 syntax and runtime contract. A feature is not considered implemented until it is supported by both `mountain run` and `mountain compile` / `mountain exec`, and has automated tests.
+This specification describes the supported Mountain 0.2 runtime and the remaining roadmap. Mountain is implemented in Rust using the Rhai parser/runtime and Grain bytecode compiler/VM. Source files use `.mtn`.
 
-## Syntax
+## Supported syntax
 
-Blocks are terminated with `end`. Indentation is recommended for readability but is not significant.
+Mountain uses brace-delimited blocks. Semicolons or newlines separate statements. `elif`, `and`, `or`, and `not` are normalized to their equivalent Rhai syntax outside strings and comments.
 
-```python
-let name = "Mountain"
-let ready = true
+```rhai
+let name = "Mountain";
+let ready = true;
 
-fn greet(person):
-    print("Hello, " + person)
-    return person
-end
+fn greet(person) {
+    print("Hello, " + person + "!");
+}
 
-let people = ["Noah", "Alex", "Sam"]
-for person in people:
-    if person == "Noah":
-        greet(person)
-    elif person == "Alex":
-        print("Welcome Alex!")
-    else:
-        print("Welcome!")
-    end
-end
+let people = ["Noah", "Alex", "Sam"];
+for person in people {
+    if person == "Noah" {
+        greet(person);
+    } elif person == "Alex" {
+        print("Welcome Alex!");
+    } else {
+        print("Welcome!");
+    }
+}
 
-let count = 0
-while count < 3:
-    count = count + 1
-end
+let count = 0;
+while count < 3 {
+    count += 1;
+}
 ```
 
-## Required language features
+## Implemented feature groups
 
-### Values and expressions
-- Numbers, strings, booleans (`true`, `false`) and `null`.
-- Lists: `[1, 2, 3]`; indexing and mutation.
-- Dictionaries: `{"name": "Mountain"}`; key lookup and mutation.
-- Arithmetic: `+`, `-`, `*`, `/`, `%`.
-- Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`.
-- Boolean operators: `and`, `or`, `not`.
-- Parenthesized expressions and function calls.
-- String concatenation and interpolation/formatting.
+- Variables, reassignment, constants, numbers, strings, booleans and unit/null values.
+- Lists, dictionaries, indexing and collection operations.
+- Arithmetic, comparisons, boolean logic and compound assignment.
+- `if`, `elif`, `else`, `while`, `for`, `break`, and `continue`.
+- Functions, parameters, return values, nested functions and recursion.
+- Local `.mtn` module imports through the module resolver.
+- Grain bytecode compilation and VM execution, with residual AST checks.
+- Standard helpers: `len`, `type`, `str`, `int`, `float`, `bool`, `range`, `enumerate`, `sum`, `abs`, and `round`.
+- File and input helpers: `read_text`, `write_text`, `file_exists`, `directory_exists`, and `read_line`.
+- Interactive REPL using `mountain repl`.
+- Starter project generation using `mountain init`.
+- Source-position information from the underlying parser/runtime.
 
-### Statements and control flow
-- `let` declarations and variable reassignment.
-- `if`, `elif`, and `else`.
-- `while` and `for item in collection`.
-- `break` and `continue`.
-- Functions declared with `fn`, parameters, and `return`.
-- Nested functions and recursion.
+Rhai also provides built-in language packages for common string, collection, math and time operations.
 
-### Modules
-- `import module_name` loads a sibling `.mtn` module or a standard-library module.
-- A module is evaluated once per program and cached.
-- Import errors must include the attempted module and source location.
-- Circular imports must produce a readable diagnostic rather than an infinite loop.
+## Commands
 
-### Standard library baseline
-- `print`, `input`, `len`, `type`, `str`, `int`, `float`, `bool`.
-- `range`, `enumerate`, `min`, `max`, `sum`, `abs`, `round`.
-- `math`: common constants and functions.
-- `string`: common string helpers.
-- `json`: parse and serialize JSON.
-- `fs`: read, write, and check files.
-- `time`: current time and basic timing utilities.
-
-File-system functions should return clear errors for missing files and permission failures. They must not silently ignore failures.
-
-## Diagnostics
-
-Every token carries a 1-based line and column. Parser and runtime errors should identify the source file and location, for example:
-
-```text
-examples/main.mtn:4:12: error: undefined variable 'total'
+```bash
+mountain run <file.mtn>
+mountain check <file.mtn>
+mountain compile <file.mtn>
+mountain exec <file.mtbc>
+mountain repl
+mountain init
 ```
 
-Diagnostics should include a short explanation and, where possible, a source excerpt and caret.
+## Remaining work before calling the full 50-feature target complete
 
-## Interpreter/compiler compatibility
+The following items are not claimed as complete: default function parameters, a dedicated tuple type, full Python-style string interpolation, a standalone Mountain-owned lexer/parser/AST/runtime, a Mountain-native package registry, and comprehensive parity tests for every standard-library operation in both interpreter and VM execution.
 
-The interpreter and compiled execution path must have matching semantics. Each language feature needs tests for both paths before it is marked complete. Bytecode should use a versioned format; incompatible bytecode must fail with a helpful version error rather than being executed incorrectly.
+The additional roadmap (classes, inheritance, interfaces/traits, structured exception handling, async/concurrency, iterators/generators, pattern matching, type annotations, static type checking, native Rust extensions, package registry, formatter and linter) is future work and is not part of the currently implemented 0.2.0 feature set.
 
-## Release checklist
+## Tests and release checks
 
-- [ ] Lexer tracks line and column.
-- [ ] Parser and AST cover all expressions and statements above.
-- [ ] Runtime values cover booleans, null, lists, dictionaries, and functions.
-- [ ] Control flow, function calls, returns, and loop control work.
-- [ ] Imports resolve local and standard-library modules safely.
-- [ ] Standard-library modules and built-ins are tested.
-- [ ] Compiler and VM support the same semantics as the interpreter.
-- [ ] Error messages include file, line, and column.
-- [ ] Unit, integration, and example-program tests pass.
-- [ ] README examples are executable and CI runs the full test suite.
+Run `cargo test --all-targets` and `cargo build --release`. A feature is only considered complete when its behavior is tested through both `mountain run` and `mountain compile` followed by `mountain exec`, where supported.
