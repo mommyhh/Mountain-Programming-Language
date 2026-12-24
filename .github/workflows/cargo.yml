@@ -27,5 +27,8 @@ jobs:
       - name: Check project
         run: cargo check --all-targets
 
+      - name: Run language tests
+        run: cargo test --all-targets
+
       - name: Build project
         run: cargo build --release
