@@ -201,3 +201,34 @@ mod tests {
         assert_eq!(value, 4);
     }
 }
+    #[test]
+    fn elif_keyword_is_normalized() {
+        let e = engine();
+        let source = normalize_source("let x = 2; if x == 1 { 10 } elif x == 2 { 20 } else { 30 }");
+        assert_eq!(e.eval::<i64>(&source).unwrap(), 20);
+    }
+
+    #[test]
+    fn grain_bytecode_round_trip_works() {
+        let e = engine();
+        let ast = e.compile("fn answer() { 42 } answer()").unwrap();
+        let program = Compiler::new().compile(&ast);
+        assert_eq!(program.residual_count(), 0);
+        let bytes = program.write().unwrap();
+        let loaded = Program::read(&bytes).unwrap();
+        let mut vm = Vm::new(&e);
+        let value = vm.eval(&loaded).unwrap();
+        assert_eq!(value.as_int().unwrap(), 42);
+    }
+
+    #[test]
+    fn local_module_imports_work() {
+        let dir = std::env::temp_dir().join(format!("mountain-module-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("utils.mtn"), "fn square(x) { x * x }").unwrap();
+        let e = make_engine(&dir);
+        let value = e.eval::<i64>("import \"utils\" as utils; utils::square(7)").unwrap();
+        assert_eq!(value, 49);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
