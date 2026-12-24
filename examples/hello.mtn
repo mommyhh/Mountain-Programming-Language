@@ -1,12 +1,25 @@
-# Your first Mountain program
-print("Hello from Mountain!")
+// Mountain 0.2 example
+let people = ["Noah", "Alex", "Sam"];
 
-let language = "Mountain"
-let version = 1
-let result = 10 + 5 * 2
+fn greet(person) {
+    print("Hello, " + person + "!");
+}
 
-print(language)
-print("Version:")
-print(version)
-print(result)
-print("Mountain " + "is running!")
+for person in people {
+    if person == "Noah" {
+        greet(person);
+    } else if person == "Alex" {
+        print("Welcome Alex!");
+    } else {
+        print("Welcome!");
+    }
+}
+
+let profile = #{name: "Mountain", version: mountain_version()};
+print(profile.name);
+
+let count = 0;
+while count < 3 {
+    count += 1;
+}
+print("Count: " + count);
