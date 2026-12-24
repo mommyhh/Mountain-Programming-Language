@@ -72,7 +72,7 @@ fn make_engine(base: &Path) -> Engine {
     engine.register_fn("directory_exists", |path: &str| Path::new(path).is_dir());
     engine.register_fn("read_line", || -> Result<String, Box<EvalAltResult>> {
         let mut value = String::new();
-        io::stdin().read_line(&mut value).map_err(|e| format!("input: {e}").into())?;
+        io::stdin().read_line(&mut value).map_err(|e| -> Box<EvalAltResult> { format!("input: {e}").into() })?;
         while matches!(value.chars().last(), Some('\n' | '\r')) { value.pop(); }
         Ok(value)
     });
@@ -201,7 +201,7 @@ mod tests {
         let value = e.eval::<i64>("let n = 0; while n < 10 { n += 1; if n == 4 { break; } } n").unwrap();
         assert_eq!(value, 4);
     }
-}
+
     #[test]
     fn elif_keyword_is_normalized() {
         let e = engine();
