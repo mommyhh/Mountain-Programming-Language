@@ -84,7 +84,8 @@ fn expand_default_parameters(source: &str) -> Result<String, String> {
                 output.push_str(&format!("fn {name}({signature}) {{ {name}({}) }}\n", args.join(", ")));
             }
         }
-        output.push_str(&source[start..close + 1]);
+        let function_name = source[name_start..open].trim();
+        output.push_str(&format!("fn {function_name}({})", names.join(", ")));
         cursor = close + 1;
     }
     output.push_str(&source[cursor..]);
