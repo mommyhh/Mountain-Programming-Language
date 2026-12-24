@@ -1,29 +1,30 @@
 # Mountain 0.2.0
 
-Mountain is a general-purpose programming language powered by a Rust runtime. Source files use the `.mtn` extension.
+Mountain is a general-purpose, dynamically typed programming language implemented in Rust. Source files use the `.mtn` extension.
 
-## Features
+## Language features
 
-Mountain 0.2 uses the Rhai language engine for parsing, evaluation, and runtime execution. This brings a substantial language feature set:
+Mountain 0.2 is powered by the Rhai language engine and supports:
 
-- Variables and reassignment
-- Numbers, strings, booleans, and unit values
-- Lists (arrays) and dictionaries (maps)
-- Arithmetic, comparisons, and boolean operators
-- `if` / `else if` / `else`
-- `while`, `for`, `break`, and `continue`
-- User-defined functions, parameters, return values, and recursion
-- Module imports
-- Standard functions and collection/string operations provided by the runtime
-- Source-location diagnostics from the parser/runtime
-- Extra Mountain functions: `read_text`, `write_text`, `file_exists`, `directory_exists`, `read_line`, `to_number`, `to_text`, and `mountain_version`
+- Variables, reassignment, numbers, strings, booleans, and unit values
+- Lists (arrays), dictionaries (maps), indexing, and collection operations
+- Arithmetic, comparisons, and boolean logic
+- `if`, `elif`, `else` (including `else if`)
+- `while` and `for` loops, `break`, and `continue`
+- Functions, parameters, return values, nested functions, and recursion
+- Imports of local `.mtn` modules
+- Runtime standard packages for math, strings, arrays, maps, and time
+- Source-position diagnostics with line and column information
+- File and input helpers: `read_text`, `write_text`, `file_exists`, `directory_exists`, `read_line`
+- Conversion helpers: `to_number`, `to_text`
+- `mountain_version()`
 
-Mountain syntax follows Rhai's expression grammar. It uses braces for blocks and `else if` rather than Python's colon/indentation syntax or `elif`.
+Mountain accepts `and`, `or`, and `not` as aliases for boolean operators, and `elif` as an alias for `else if`. Blocks use braces. Semicolons or newlines separate statements.
 
 ## Example
 
 ```rhai
-// hello.mtn
+// examples/hello.mtn
 let people = ["Noah", "Alex", "Sam"];
 
 fn greet(person) {
@@ -33,7 +34,7 @@ fn greet(person) {
 for person in people {
     if person == "Noah" {
         greet(person);
-    } else if person == "Alex" {
+    } elif person == "Alex" {
         print("Welcome Alex!");
     } else {
         print("Welcome!");
@@ -42,9 +43,15 @@ for person in people {
 
 let profile = #{name: "Mountain", version: mountain_version()};
 print(profile.name);
+
+let count = 0;
+while count < 3 {
+    count += 1;
+}
+print("Count: " + count);
 ```
 
-## Install Rust
+## Requirements
 
 Install Rust and Cargo from https://rustup.rs/.
 
@@ -60,19 +67,40 @@ cargo run -- run examples/hello.mtn
 cargo run -- check examples/hello.mtn
 ```
 
-## Package a program
+## Compile to bytecode
 
 ```bash
 cargo run -- compile examples/hello.mtn
 ```
 
-This creates `examples/hello.mtbc`. **Current limitation:** the `.mtbc` file is a versioned, validated source package. It is not native bytecode and does not yet contain VM instructions. The `exec` command loads the package and evaluates its source with the same runtime as `run`.
+This creates `examples/hello.mtbc` using the Rhai Grain bytecode compiler. The compiler rejects programs containing residual AST fragments rather than silently pretending they are fully compiled.
 
-## Execute a package
+## Execute bytecode
 
 ```bash
 cargo run -- exec examples/hello.mtbc
 ```
+
+The bytecode VM uses the same Mountain runtime registrations as the interpreter. Bytecode compatibility is tied to the Rhai version and enabled runtime features used by this build.
+
+## Imports
+
+For example, create `examples/math_utils.mtn`:
+
+```rhai
+fn square(value) {
+    value * value
+}
+```
+
+Then import and call it:
+
+```rhai
+import "math_utils" as math;
+print(math::square(7));
+```
+
+Modules are resolved from the entry file's directory and use the `.mtn` extension.
 
 ## Build a release executable
 
@@ -82,25 +110,17 @@ cargo build --release
 
 The executable is at `target/release/mountain.exe` on Windows and `target/release/mountain` on Linux/macOS.
 
-## File utilities
+## Tests
 
-```rhai
-let contents = read_text("notes.txt");
-write_text("copy.txt", contents);
-if file_exists("copy.txt") {
-    print("File copied");
-}
+```bash
+cargo test --all-targets
 ```
 
-Use file operations only on files you intend your program to access.
+GitHub Actions runs checks, language tests, and a release build for pushes and pull requests to `main`.
 
-## Imports
+## Project architecture
 
-Use the runtime's `import "module" as alias;` syntax. Module files are resolved relative to the source file's directory. See the Rhai language documentation for module syntax and supported expressions.
-
-## Project status
-
-Mountain 0.2.0 replaces the original hand-written 0.1 parser/runtime with the Rhai engine embedded in Rust. This gives Mountain a much broader working language immediately. It is not yet a bespoke Mountain parser or native bytecode VM. Those remain future engineering work, and the `.mtbc` packaging limitation is stated above rather than presented as a completed compiler.
+Mountain's Rust executable embeds the Rhai parser, interpreter, standard packages, and Grain compiler/VM. This is a pragmatic way to provide a complete working language feature set while Mountain evolves. It is not yet a completely independent parser or runtime written from scratch for Mountain.
 
 ## License
 
