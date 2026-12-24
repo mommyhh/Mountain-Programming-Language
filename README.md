@@ -11,7 +11,8 @@ Mountain 0.2 is powered by the Rhai language engine and supports:
 - Arithmetic, comparisons, and boolean logic
 - `if`, `elif`, `else` (including `else if`)
 - `while` and `for` loops, `break`, and `continue`
-- Functions, parameters, return values, nested functions, and recursion
+- Functions, parameters, trailing default parameters, return values, nested functions, and recursion
+- Dedicated tuple values via `tuple`, `tuple_get`, `tuple_len`, and `tuple_to_list`
 - Imports of local `.mtn` modules
 - Runtime standard packages for math, strings, arrays, maps, and time
 - Source-position diagnostics with line and column information
@@ -20,7 +21,9 @@ Mountain 0.2 is powered by the Rhai language engine and supports:
 - JSON helpers: `json_parse`, `json_stringify`, `json_pretty`
 - `mountain_version()`
 
-Mountain accepts `and`, `or`, and `not` as aliases for boolean operators, and `elif` as an alias for `else if`. Blocks use braces. Semicolons or newlines separate statements.
+Functions may declare trailing defaults, for example \`fn greet(name, punctuation = "!") { print(name + punctuation); }\`. Tuple values are created with \`tuple([1, 2, 3])\` and accessed with \`tuple_get(value, index)\`.
+
+Mountain accepts \`and\`, \`or\`, and \`not\` as aliases for boolean operators, and `elif` as an alias for `else if`. Blocks use braces. Semicolons or newlines separate statements.
 
 ## Example
 
@@ -122,6 +125,25 @@ cargo run -- init
 ```
 
 This creates `mountain.toml` and `src/main.mtn` without overwriting existing files.
+
+## Formatting and linting
+
+\`\`\`bash
+cargo run -- fmt examples/hello.mtn
+cargo run -- lint examples/hello.mtn
+\`\`\`
+
+The formatter removes trailing whitespace, limits repeated blank lines, and ensures a final newline. The linter checks syntax and reports basic whitespace and line-length warnings.
+
+## Local packages
+
+\`\`\`bash
+cargo run -- pkg add math_utils ./math_utils.mtn
+cargo run -- pkg list
+cargo run -- pkg remove math_utils
+\`\`\`
+
+The current package commands copy local \`.mtn\` modules into the project directory and record them in \`mountain.toml\`. A hosted package registry, version resolution, dependency locking, and remote publishing are not implemented yet.
 
 ## Standard-library helpers
 
