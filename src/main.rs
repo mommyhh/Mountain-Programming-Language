@@ -384,8 +384,6 @@ mod tests {
     }
 
     #[test]
-    
-    #[test]
     fn json_standard_library_round_trips_nested_values() {
         let e = engine();
         let parsed = e.eval::<String>(r#"json_stringify(json_parse("{\\"name\\":\\"Mountain\\",\\"items\\":[1,true,null]}"))"#).unwrap();
@@ -400,7 +398,8 @@ mod tests {
         assert!(e.eval::<i64>(r#"assert_type("twelve", "int")"#).is_err());
     }
 
-fn grain_bytecode_round_trip_works() {
+    #[test]
+    fn grain_bytecode_round_trip_works() {
         let e = engine();
         let ast = e.compile("fn answer() { 42 }; answer()").unwrap();
         let program = Compiler::new().compile(&ast);
