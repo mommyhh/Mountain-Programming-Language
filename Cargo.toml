@@ -10,4 +10,4 @@ name = "mountain"
 path = "src/main.rs"
 
 [dependencies]
-rhai = { version = "1.23", features = ["serde"] }
+rhai = { version = "1.27", features = ["grain"] }
