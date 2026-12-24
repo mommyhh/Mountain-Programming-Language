@@ -232,4 +232,4 @@ mod tests {
         assert_eq!(value, 49);
         let _ = std::fs::remove_dir_all(dir);
     }
-
+}
