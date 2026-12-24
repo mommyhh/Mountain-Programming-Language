@@ -386,9 +386,9 @@ mod tests {
     #[test]
     fn json_standard_library_round_trips_nested_values() {
         let e = engine();
-        let parsed = e.eval::<String>(r#"json_stringify(json_parse("{\\"name\\":\\"Mountain\\",\\"items\\":[1,true,null]}"))"#).unwrap();
+        let parsed = e.eval::<String>(r#"json_stringify(json_parse("{\"name\":\"Mountain\",\"items\":[1,true,null]}"))"#).unwrap();
         assert_eq!(parsed, r#"{"name":"Mountain","items":[1,true,null]}"#);
-        assert_eq!(e.eval::<i64>(r#"json_parse("{\\"count\\":7}").count"#).unwrap(), 7);
+        assert_eq!(e.eval::<i64>(r#"json_parse("{\"count\":7}").count"#).unwrap(), 7);
     }
 
     #[test]
