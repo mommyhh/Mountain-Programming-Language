@@ -143,7 +143,7 @@ cargo run -- pkg list
 cargo run -- pkg remove math_utils
 \`\`\`
 
-The current package commands copy local \`.mtn\` modules into the project directory and record them in \`mountain.toml\`. A hosted package registry, version resolution, dependency locking, and remote publishing are not implemented yet.
+The current package commands copy local \`.mtn\` modules into the project directory and record them in \`mountain.toml\`. Mountain includes a versioned local registry stored under `~/.mountain/registry`: `mountain pkg publish <name> <version> <file.mtn>`, `mountain pkg install <name> <version>`, and `mountain pkg search [query]`. This registry is local to the computer; a hosted public registry, network publishing, dependency version resolution, and lockfiles are not implemented yet.
 
 ## Standard-library helpers
 
