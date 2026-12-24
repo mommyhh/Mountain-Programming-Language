@@ -13,6 +13,7 @@ Mountain 0.2 is powered by the Rhai language engine and supports:
 - `while` and `for` loops, `break`, and `continue`
 - Functions, parameters, trailing default parameters, return values, nested functions, and recursion
 - Dedicated tuple values via `tuple`, `tuple_get`, `tuple_len`, and `tuple_to_list`
+- Basic static checks for literal variable annotations such as `let age: int = 14`
 - Imports of local `.mtn` modules
 - Runtime standard packages for math, strings, arrays, maps, and time
 - Source-position diagnostics with line and column information
@@ -125,6 +126,18 @@ cargo run -- init
 ```
 
 This creates `mountain.toml` and `src/main.mtn` without overwriting existing files.
+
+## Type annotations
+
+Literal variable initializers can use annotations:
+
+\`\`\`rhai
+let age: int = 14;
+let username: string = "Mountain";
+let score: number = 9.5;
+\`\`\`
+
+The checker catches mismatches when the initializer is a directly recognizable literal. It does not yet provide whole-program inference, typed function signatures, generic types, or full static analysis.
 
 ## Formatting and linting
 
