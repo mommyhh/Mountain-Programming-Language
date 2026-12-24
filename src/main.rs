@@ -53,6 +53,46 @@ fn normalize_source(source: &str) -> String {
 }
 
 
+
+fn json_to_dynamic(value: serde_json::Value) -> Dynamic {
+    match value {
+        serde_json::Value::Null => Dynamic::UNIT,
+        serde_json::Value::Bool(v) => Dynamic::from(v),
+        serde_json::Value::Number(v) => {
+            if let Some(n) = v.as_i64() { Dynamic::from(n) }
+            else { Dynamic::from(v.as_f64().unwrap_or(0.0)) }
+        }
+        serde_json::Value::String(v) => Dynamic::from(v),
+        serde_json::Value::Array(values) => Dynamic::from_array(values.into_iter().map(json_to_dynamic).collect()),
+        serde_json::Value::Object(values) => {
+            let mut map = rhai::Map::new();
+            for (key, value) in values { map.insert(key.into(), json_to_dynamic(value)); }
+            Dynamic::from_map(map)
+        }
+    }
+}
+
+fn dynamic_to_json(value: Dynamic) -> Result<serde_json::Value, String> {
+    if value.is_unit() { return Ok(serde_json::Value::Null); }
+    if let Some(v) = value.clone().try_cast::<bool>() { return Ok(v.into()); }
+    if let Some(v) = value.clone().try_cast::<i64>() { return Ok(v.into()); }
+    if let Some(v) = value.clone().try_cast::<f64>() {
+        return serde_json::Number::from_f64(v).map(serde_json::Value::Number)
+            .ok_or_else(|| "JSON cannot represent NaN or infinity".to_string());
+    }
+    if let Some(v) = value.clone().try_cast::<String>() { return Ok(v.into()); }
+    if let Some(values) = value.clone().try_cast::<rhai::Array>() {
+        return values.into_iter().map(dynamic_to_json).collect::<Result<Vec<_>, _>>()
+            .map(serde_json::Value::Array);
+    }
+    if let Some(values) = value.try_cast::<rhai::Map>() {
+        let mut object = serde_json::Map::new();
+        for (key, value) in values { object.insert(key.to_string(), dynamic_to_json(value)?); }
+        return Ok(serde_json::Value::Object(object));
+    }
+    Err("value cannot be converted to JSON".to_string())
+}
+
 fn register_standard_library(engine: &mut Engine) {
     engine.register_fn("len", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
         if let Some(x) = v.clone().try_cast::<String>() { Ok(x.chars().count() as i64) }
@@ -110,6 +150,28 @@ fn register_standard_library(engine: &mut Engine) {
     engine.register_fn("abs", |v: i64| -> Result<i64, Box<EvalAltResult>> { v.checked_abs().ok_or_else(|| "abs overflow".into()) });
     engine.register_fn("abs", |v: f64| v.abs());
     engine.register_fn("round", |v: f64| v.round() as i64);
+    engine.register_fn("json_parse", |source: &str| -> Result<Dynamic, Box<EvalAltResult>> {
+        let parsed: serde_json::Value = serde_json::from_str(source)
+            .map_err(|e| format!("json_parse: {e}"))?;
+        Ok(json_to_dynamic(parsed))
+    });
+    engine.register_fn("json_stringify", |value: Dynamic| -> Result<String, Box<EvalAltResult>> {
+        let json = dynamic_to_json(value).map_err(|e| -> Box<EvalAltResult> { e.into() })?;
+        serde_json::to_string(&json).map_err(|e| e.to_string().into())
+    });
+    engine.register_fn("json_pretty", |value: Dynamic| -> Result<String, Box<EvalAltResult>> {
+        let json = dynamic_to_json(value).map_err(|e| -> Box<EvalAltResult> { e.into() })?;
+        serde_json::to_string_pretty(&json).map_err(|e| e.to_string().into())
+    });
+    engine.register_fn("assert_type", |value: Dynamic, expected: &str| -> Result<Dynamic, Box<EvalAltResult>> {
+        let actual = if value.is_unit() { "null" } else if value.is_bool() { "bool" }
+            else if value.is_int() { "int" } else if value.is_float() { "float" }
+            else if value.is_string() { "string" } else if value.is_array() { "list" }
+            else if value.is_map() { "dictionary" } else { value.type_name() };
+        if actual == expected { Ok(value) }
+        else { Err(format!("type error: expected {expected}, got {actual}").into()) }
+    });
+
 }
 
 fn make_engine(base: &Path) -> Engine {
@@ -322,7 +384,23 @@ mod tests {
     }
 
     #[test]
-    fn grain_bytecode_round_trip_works() {
+    
+    #[test]
+    fn json_standard_library_round_trips_nested_values() {
+        let e = engine();
+        let parsed = e.eval::<String>(r#"json_stringify(json_parse("{\\"name\\":\\"Mountain\\",\\"items\\":[1,true,null]}"))"#).unwrap();
+        assert_eq!(parsed, r#"{"name":"Mountain","items":[1,true,null]}"#);
+        assert_eq!(e.eval::<i64>(r#"json_parse("{\\"count\\":7}").count"#).unwrap(), 7);
+    }
+
+    #[test]
+    fn runtime_type_assertion_reports_mismatches() {
+        let e = engine();
+        assert_eq!(e.eval::<i64>(r#"assert_type(12, "int")"#).unwrap(), 12);
+        assert!(e.eval::<i64>(r#"assert_type("twelve", "int")"#).is_err());
+    }
+
+fn grain_bytecode_round_trip_works() {
         let e = engine();
         let ast = e.compile("fn answer() { 42 }; answer()").unwrap();
         let program = Compiler::new().compile(&ast);
