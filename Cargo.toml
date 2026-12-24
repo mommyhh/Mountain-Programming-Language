@@ -1,10 +1,13 @@
 [package]
 name = "mountain"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "The Mountain programming language"
+description = "Mountain — a general-purpose programming language implemented in Rust"
 license = "MIT"
 
 [[bin]]
 name = "mountain"
 path = "src/main.rs"
+
+[dependencies]
+rhai = { version = "1.23", features = ["serde"] }
