@@ -1,4 +1,4 @@
-use rhai::{Dynamic, Engine, EvalAltResult, FileModuleResolver, Scope};
+use rhai::{module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io::{self, Write}, path::{Path, PathBuf}, process};
 
 const PACKAGE_HEADER: &str = "MOUNTAIN_PROGRAM_2";
@@ -10,8 +10,7 @@ fn make_engine(base: &Path) -> Engine {
     engine.set_max_expr_depths(128, 64);
 
     // Imports resolve relative to the entry file and then the current directory.
-    let mut resolver = FileModuleResolver::new();
-    resolver.set_base_path(base);
+    let resolver = FileModuleResolver::new_with_path_and_extension(base, "mtn");
     engine.set_module_resolver(resolver);
 
     engine.register_fn("read_text", |path: &str| -> Result<String, Box<EvalAltResult>> {
@@ -117,5 +116,49 @@ fn main() {
     if let Err(error) = result {
         eprintln!("Mountain error: {error}");
         process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine() -> Engine {
+        make_engine(Path::new("."))
+    }
+
+    #[test]
+    fn booleans_comparisons_and_logic_work() {
+        let e = engine();
+        assert!(e.eval::<bool>("true && (4 > 2) && !(3 == 9)").unwrap());
+        assert!(!e.eval::<bool>("false || (2 > 5)").unwrap());
+    }
+
+    #[test]
+    fn functions_and_return_values_work() {
+        let e = engine();
+        let value = e.eval::<i64>("fn double(x) { x * 2 } double(21)").unwrap();
+        assert_eq!(value, 42);
+    }
+
+    #[test]
+    fn loops_and_arrays_work() {
+        let e = engine();
+        let value = e.eval::<i64>("let total = 0; for x in [1, 2, 3, 4] { total += x; } total").unwrap();
+        assert_eq!(value, 10);
+    }
+
+    #[test]
+    fn maps_and_indexing_work() {
+        let e = engine();
+        let value = e.eval::<String>(r#"let person = #{name: "Mountain"}; person.name"#).unwrap();
+        assert_eq!(value, "Mountain");
+    }
+
+    #[test]
+    fn while_and_break_work() {
+        let e = engine();
+        let value = e.eval::<i64>("let n = 0; while n < 10 { n += 1; if n == 4 { break; } } n").unwrap();
+        assert_eq!(value, 4);
     }
 }
