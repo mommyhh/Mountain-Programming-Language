@@ -1,6 +1,97 @@
 use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
 
+#[derive(Clone, Debug)]
+struct MountainTuple(Vec<Dynamic>);
+
+fn split_top_level(source: &str, delimiter: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut start, mut parens, mut brackets, mut braces) = (0usize, 0i32, 0i32, 0i32);
+    let (mut quote, mut escaped) = (None, false);
+    for (i, ch) in source.char_indices() {
+        if let Some(q) = quote {
+            if escaped { escaped = false; }
+            else if ch == '\\' { escaped = true; }
+            else if ch == q { quote = None; }
+            continue;
+        }
+        if ch == '"' || ch == '\'' { quote = Some(ch); continue; }
+        match ch { '(' => parens += 1, ')' => parens -= 1, '[' => brackets += 1, ']' => brackets -= 1, '{' => braces += 1, '}' => braces -= 1, _ => {} }
+        if ch == delimiter && parens == 0 && brackets == 0 && braces == 0 {
+            parts.push(&source[start..i]);
+            start = i + ch.len_utf8();
+        }
+    }
+    if start < source.len() { parts.push(&source[start..]); }
+    parts
+}
+
+fn find_matching_paren(source: &str, open: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let (mut depth, mut quote, mut escaped) = (0usize, None, false);
+    for i in open..bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if escaped { escaped = false; }
+            else if b == b'\\' { escaped = true; }
+            else if b == q { quote = None; }
+        } else if b == b'"' || b == b'\'' { quote = Some(b); }
+        else if b == b'(' { depth += 1; }
+        else if b == b')' { depth -= 1; if depth == 0 { return Some(i); } }
+    }
+    None
+}
+
+fn expand_default_parameters(source: &str) -> Result<String, String> {
+    let mut output = String::with_capacity(source.len() + 128);
+    let mut cursor = 0usize;
+    while let Some(relative) = source[cursor..].find("fn ") {
+        let start = cursor + relative;
+        let name_start = start + 3;
+        let mut open = name_start;
+        while open < source.len() {
+            let ch = source[open..].chars().next().unwrap();
+            if ch.is_ascii_alphanumeric() || ch == '_' { open += ch.len_utf8(); } else { break; }
+        }
+        while open < source.len() && source.as_bytes()[open].is_ascii_whitespace() { open += 1; }
+        if open >= source.len() || source.as_bytes()[open] != b'(' { cursor = name_start; continue; }
+        let close = match find_matching_paren(source, open) { Some(v) => v, None => { cursor = name_start; continue; } };
+        let params = split_top_level(&source[open + 1..close], ',');
+        let params: Vec<&str> = params.into_iter().map(str::trim).filter(|p| !p.is_empty()).collect();
+        let mut names = Vec::new();
+        let mut defaults = Vec::new();
+        let mut saw_default = false;
+        for param in &params {
+            let pieces = split_top_level(param, '=');
+            if pieces.len() > 1 {
+                saw_default = true;
+                names.push(pieces[0].trim().to_string());
+                defaults.push(pieces[1..].join("=").trim().to_string());
+            } else {
+                if saw_default { return Err("parameters with defaults must be trailing parameters".into()); }
+                names.push(param.to_string());
+                defaults.push(String::new());
+            }
+        }
+        output.push_str(&source[cursor..start]);
+        if saw_default {
+            let required = defaults.iter().filter(|d| d.is_empty()).count();
+            let name = source[name_start..open].trim();
+            for supplied in required..params.len() {
+                let signature = names.iter().take(supplied).cloned().collect::<Vec<_>>().join(", ");
+                let mut args = names.iter().take(supplied).cloned().collect::<Vec<_>>();
+                args.extend(defaults.iter().skip(supplied).cloned());
+                output.push_str(&format!("fn {name}({signature}) {{ {name}({}) }}\n", args.join(", ")));
+            }
+        }
+        output.push_str(&source[start..close + 1]);
+        cursor = close + 1;
+    }
+    output.push_str(&source[cursor..]);
+    Ok(output)
+}
+
+
 
 /// Translate Mountain's friendlier branch and boolean keywords without
 /// changing string literals or line comments.
@@ -94,9 +185,20 @@ fn dynamic_to_json(value: Dynamic) -> Result<serde_json::Value, String> {
 }
 
 fn register_standard_library(engine: &mut Engine) {
+
+    engine.register_type_with_name::<MountainTuple>("Tuple");
+    engine.register_fn("tuple", |values: rhai::Array| MountainTuple(values));
+    engine.register_fn("tuple_len", |value: &mut MountainTuple| value.0.len() as i64);
+    engine.register_fn("tuple_get", |value: &mut MountainTuple, index: i64| -> Result<Dynamic, Box<EvalAltResult>> {
+        if index < 0 { return Err("tuple index cannot be negative".into()); }
+        value.0.get(index as usize).cloned().ok_or_else(|| "tuple index out of range".into())
+    });
+    engine.register_fn("tuple_to_list", |value: &mut MountainTuple| value.0.clone());
+
     engine.register_fn("len", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
         if let Some(x) = v.clone().try_cast::<String>() { Ok(x.chars().count() as i64) }
         else if let Some(x) = v.clone().try_cast::<rhai::Array>() { Ok(x.len() as i64) }
+        else if let Some(x) = v.clone().try_cast::<MountainTuple>() { Ok(x.0.len() as i64) }
         else if let Some(x) = v.try_cast::<rhai::Map>() { Ok(x.len() as i64) }
         else { Err("len expects a string, list, or dictionary".into()) }
     });
@@ -104,7 +206,7 @@ fn register_standard_library(engine: &mut Engine) {
         if v.is_unit() { "null" } else if v.is_bool() { "bool" }
         else if v.is_int() { "int" } else if v.is_float() { "float" }
         else if v.is_string() { "string" } else if v.is_array() { "list" }
-        else if v.is_map() { "dictionary" } else { v.type_name() }.to_string()
+        else if v.is_map() { "dictionary" } else if v.type_name() == "Tuple" { "tuple" } else { v.type_name() }.to_string()
     });
     engine.register_fn("str", |v: Dynamic| v.to_string());
     engine.register_fn("int", |v: Dynamic| -> Result<i64, Box<EvalAltResult>> {
@@ -167,7 +269,7 @@ fn register_standard_library(engine: &mut Engine) {
         let actual = if value.is_unit() { "null" } else if value.is_bool() { "bool" }
             else if value.is_int() { "int" } else if value.is_float() { "float" }
             else if value.is_string() { "string" } else if value.is_array() { "list" }
-            else if value.is_map() { "dictionary" } else { value.type_name() };
+            else if value.is_map() { "dictionary" } else if value.type_name() == "Tuple" { "tuple" } else { value.type_name() };
         if actual == expected { Ok(value) }
         else { Err(format!("type error: expected {expected}, got {actual}").into()) }
     });
@@ -240,7 +342,8 @@ fn run_repl() -> Result<(), String> {
         if line.is_empty() { continue; }
         if line == ":quit" || line == ":exit" { break; }
         if line == ":help" { println!("Enter Mountain code. Commands: :help, :quit"); continue; }
-        match engine.eval_with_scope::<Dynamic>(&mut scope, line) {
+        let expanded = expand_default_parameters(line).unwrap_or_else(|error| { eprintln!("error: {error}"); line.to_string() });
+        match engine.eval_with_scope::<Dynamic>(&mut scope, &expanded) {
             Ok(value) if !value.is_unit() => println!("{value}"),
             Ok(_) => {},
             Err(error) => eprintln!("error: {error}"),
@@ -280,6 +383,7 @@ fn main() {
                 let base = source_base(&input);
                 let engine = make_engine(&base);
                 let source = normalize_source(&source);
+                let source = expand_default_parameters(&source)?;
                 let ast = engine.compile(&source)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 if args[1] == "check" {
@@ -341,6 +445,17 @@ mod tests {
         let e = engine();
         let value = e.eval::<i64>("fn double(x) { x * 2 }; double(21)").unwrap();
         assert_eq!(value, 42);
+    }
+
+
+    #[test]
+    fn default_parameters_and_tuples_work() {
+        let e = engine();
+        let source = expand_default_parameters("fn greet(name, punctuation = \"!\") { name + punctuation }; greet(\"Mountain\")").unwrap();
+        assert_eq!(e.eval::<String>(&source).unwrap(), "Mountain!");
+        assert_eq!(e.eval::<i64>("tuple_get(tuple([10, 20, 30]), 1)").unwrap(), 20);
+        assert_eq!(e.eval::<i64>("tuple_len(tuple([1, 2, 3]))").unwrap(), 3);
+        assert_eq!(e.eval::<String>("type(tuple([1, 2]))").unwrap(), "tuple");
     }
 
     #[test]
