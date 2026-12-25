@@ -700,6 +700,16 @@ mod tests {
     }
 
     #[test]
+    fn for_loops_break_and_continue_work_natively() {
+        assert_eq!(native_value("let total = 0; for n in [1, 2, 3, 4, 5] { if n == 2 { continue; } if n == 5 { break; } total = total + n; }", "total"), native::Value::Number(8.0));
+    }
+
+    #[test]
+    fn native_default_parameters_work() {
+        assert_eq!(native_value("fn greet(name, suffix = \"!\") { name + suffix } let result = greet(\"Mountain\");", "result"), native::Value::String("Mountain!".into()));
+    }
+
+    #[test]
     fn native_collection_helpers_work() {
         assert_eq!(native_value("let xs = push([1, 2], 3); let count = len(xs);", "count"), native::Value::Number(3.0));
         assert_eq!(native_value(r#"let data = #{first: 1, second: 2}; let names = keys(data); let count = len(names);"#, "count"), native::Value::Number(2.0));
