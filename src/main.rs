@@ -600,7 +600,7 @@ fn main() {
                 let base = source_base(&input);
                 let source = normalize_source(&source);
                 if args[1] == "run" {
-                    match native::run(&source).map_err(|e| format!("{}: {e}", input.display()))? {
+                    match native::run_from(&source, &base).map_err(|e| format!("{}: {e}", input.display()))? {
                         true => return Ok(()),
                         false => {}
                     }
