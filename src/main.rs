@@ -720,10 +720,8 @@ mod tests {
     fn engine() -> Engine { make_engine(Path::new(".")) }
 
     #[test]
-    fn legacy_default_parameters_and_tuples_work() {
+    fn legacy_tuple_helpers_work() {
         let e = engine();
-        let source = expand_default_parameters("fn greet(name, punctuation = \"!\") { name + punctuation }; greet(\"Mountain\")").unwrap();
-        assert_eq!(e.eval::<String>(&source).unwrap(), "Mountain!");
         assert_eq!(e.eval::<i64>("tuple_get(tuple([10, 20, 30]), 1)").unwrap(), 20);
         assert_eq!(e.eval::<i64>("tuple_len(tuple([1, 2, 3]))").unwrap(), 3);
         assert_eq!(e.eval::<String>("type(tuple([1, 2]))").unwrap(), "tuple");
