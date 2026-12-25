@@ -53,4 +53,4 @@ The executable now tries the native interpreter first for this supported core sy
 
 ## Current verification
 
-The latest observed CI runs failed on bytecode compilation errors. The identified string-concatenation issue was fixed, and later changes added networking, database, web, and adapter modules. Those latest changes have not yet been confirmed by a fresh passing CI run. Do not treat this branch as verified.
+GitHub Actions run 51818265721 passed on commit `7edd01dbb65d5074f1d22a7f1debdd0da2aa08fc`: `cargo test --all-targets` and `cargo build --release` both succeeded. This verifies compilation and the current automated tests, not live API compatibility or production readiness of external platform adapters.
