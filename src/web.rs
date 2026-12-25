@@ -1,6 +1,6 @@
 //! Transport-independent web application routing primitives.
 //! A real HTTP server transport is a separate runtime integration.
-use std::collections::HashMap;
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -67,6 +67,29 @@ impl Router {
 
     pub fn post(&mut self, path: impl Into<String>, handler: Handler) -> Result<(), String> {
         self.route("POST", path, handler)
+    }
+
+    /// Serve this router over real HTTP. Request bodies are capped at 2 MiB.
+    pub async fn serve(self, address: SocketAddr) -> Result<(), String> {
+        use axum::{body::{to_bytes, Body}, extract::State, http::{Response as HttpResponse, StatusCode}, response::IntoResponse, routing::any, Router as AxumRouter};
+        let state = Arc::new(self);
+        async fn dispatch(State(router): State<Arc<Router>>, request: axum::extract::Request) -> impl IntoResponse {
+            let (parts, body) = request.into_parts();
+            let bytes = match to_bytes(body, 2 * 1024 * 1024).await {
+                Ok(bytes) => bytes.to_vec(),
+                Err(_) => return HttpResponse::builder().status(StatusCode::PAYLOAD_TOO_LARGE).body(Body::from("Request body too large")).unwrap(),
+            };
+            let headers = parts.headers.iter().filter_map(|(key, value)| value.to_str().ok().map(|v| (key.as_str().to_ascii_lowercase(), v.to_owned()))).collect();
+            let request = Request { method: parts.method.to_string(), path: parts.uri.path().to_owned(), headers, body: bytes };
+            let response = router.handle(&request);
+            let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let mut builder = HttpResponse::builder().status(status);
+            for (key, value) in response.headers { builder = builder.header(key, value); }
+            builder.body(Body::from(response.body)).unwrap_or_else(|_| HttpResponse::new(Body::from("Internal Server Error")))
+        }
+        let app = AxumRouter::new().fallback(any(dispatch)).with_state(state);
+        let listener = tokio::net::TcpListener::bind(address).await.map_err(|e| format!("HTTP bind failed: {e}"))?;
+        axum::serve(listener, app).await.map_err(|e| format!("HTTP server failed: {e}"))
     }
 
     pub fn handle(&self, request: &Request) -> Response {
