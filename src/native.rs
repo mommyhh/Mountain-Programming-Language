@@ -171,7 +171,7 @@ impl Interpreter {
         Stmt::Continue=>{if self.loop_depth==0{return Err("continue used outside a loop".into());}return Ok(Flow::Continue);},
         Stmt::Function{name,params,body}=>{if self.functions.contains_key(name)||self.lookup(name).is_some(){return Err(format!("'{name}' is already declared"));}self.functions.insert(name.clone(),UserFunction{params:params.clone(),body:body.clone()});},
         Stmt::Return(value)=>{if self.call_depth==0{return Err("return used outside a function".into());}return Ok(Flow::Return(if let Some(e)=value{self.eval(e)?}else{Value::Null}));}
-    }Ok(Flow::Continue)}
+    }Ok(Flow::Next)}
     fn call(&mut self,name:&str,args:Vec<Value>)->Result<Value,String>{
         match name{
             "len" if args.len()==1=>return match &args[0]{Value::String(s)=>Ok(Value::Number(s.chars().count() as f64)),Value::List(v)=>Ok(Value::Number(v.len() as f64)),Value::Dict(v)=>Ok(Value::Number(v.len() as f64)),_=>Err("len expects a string, list, or dictionary".into())},
