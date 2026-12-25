@@ -124,7 +124,7 @@ impl Compiler {
 }
 
 #[derive(Default)]
-pub struct Vm { pub globals: HashMap<String, Value>, pub output: Vec<String> }
+pub struct Vm { pub globals: HashMap<String, Value>, pub output: Vec<String>, pub trace_enabled: bool, pub trace: Vec<String> }
 
 impl Vm {
     pub fn run(&mut self, chunk: &Chunk) -> Result<(), String> {
@@ -134,6 +134,7 @@ impl Vm {
         while ip < chunk.code.len() {
             steps += 1;
             if steps > 10_000_000 { return Err("bytecode instruction limit exceeded".into()); }
+            if self.trace_enabled { self.trace.push(format!("{ip:06} {:?} stack={}", chunk.code[ip], stack.len())); }
             match &chunk.code[ip] {
                 Op::Constant(v) => stack.push(v.clone()),
                 Op::Load(name) => stack.push(self.globals.get(name).cloned().ok_or_else(|| format!("undefined variable '{name}'"))?),
@@ -248,6 +249,16 @@ mod tests {
         let vm = execute("let n = 0; let sum = 0; while n < 5 { n = n + 1; if n == 2 { continue; } sum = sum + n; } if false and (1 / 0 == 0) { print(\"bad\"); } else { print(sum); }");
         assert_eq!(vm.output, vec!["13"]);
     }
+    #[test]
+    fn vm_trace_records_executed_instructions() {
+        let program = native::parse("let x = 1 + 2; print(x);").unwrap();
+        let chunk = Compiler::compile(&program).unwrap();
+        let mut vm = Vm { trace_enabled: true, ..Vm::default() };
+        vm.run(&chunk).unwrap();
+        assert!(vm.trace.iter().any(|line| line.contains("Constant")));
+        assert!(vm.trace.iter().any(|line| line.contains("Print")));
+    }
+
     #[test]
     fn rejects_unsupported_features_instead_of_falling_back() {
         let program = native::parse("fn greet() { print(\"hi\"); }").unwrap();
