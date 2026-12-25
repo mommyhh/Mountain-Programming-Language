@@ -598,6 +598,20 @@ fn main() {
                 Ok(())
             }
             "pkg" => package_command(&args[2..]),
+            "debug-bytecode" if args.len() == 3 => {
+                let input = PathBuf::from(&args[2]);
+                let source = fs::read_to_string(&input).map_err(|e| format!("{}: {e}", input.display()))?;
+                let source = normalize_source(&source);
+                let program = native::parse(&source).map_err(|e| format!("{}: {e}", input.display()))?;
+                let chunk = bytecode::Compiler::compile(&program).map_err(|e| format!("{}: {e}", input.display()))?;
+                let mut vm = bytecode::Vm { trace_enabled: true, ..bytecode::Vm::default() };
+                vm.run(&chunk).map_err(|e| format!("{}: {e}", input.display()))?;
+                println!("Output:");
+                for line in vm.output { println!("{line}"); }
+                println!("\nInstruction trace:");
+                for line in vm.trace { println!("{line}"); }
+                Ok(())
+            }
             "run" | "check" | "compile" if args.len() == 3 => {
                 let input = PathBuf::from(&args[2]);
                 let source = fs::read_to_string(&input)
