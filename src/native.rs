@@ -39,7 +39,7 @@ impl Lexer {
             let (start,line,column)=(self.index,self.line,self.column);
             let kind=if c.is_ascii_alphabetic()||c=='_' {
                 let mut w=String::new();while self.peek().is_ascii_alphanumeric()||self.peek()=='_'{w.push(self.advance());}
-                match w.as_str(){"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"while"=>TokenKind::While,"print"=>TokenKind::Print,"fn"=>TokenKind::Fn,"return"=>TokenKind::Return,"for"=>TokenKind::For,"import"=>TokenKind::Import,"break"=>TokenKind::Break,"continue"=>TokenKind::Continue,"in"=>TokenKind::In,_=>TokenKind::Ident(w)}
+                match w.as_str(){"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"elif"=>TokenKind::Else,"and"=>TokenKind::AndAnd,"or"=>TokenKind::OrOr,"not"=>TokenKind::Bang,"while"=>TokenKind::While,"print"=>TokenKind::Print,"fn"=>TokenKind::Fn,"return"=>TokenKind::Return,"for"=>TokenKind::For,"import"=>TokenKind::Import,"break"=>TokenKind::Break,"continue"=>TokenKind::Continue,"in"=>TokenKind::In,_=>TokenKind::Ident(w)}
             }else if c.is_ascii_digit(){
                 let mut n=String::new();while self.peek().is_ascii_digit(){n.push(self.advance());}
                 if self.peek()=='.'&&self.next().is_ascii_digit(){n.push(self.advance());while self.peek().is_ascii_digit(){n.push(self.advance());}}
@@ -148,6 +148,7 @@ pub struct Interpreter { scopes:Vec<HashMap<String,Value>>, constants:Vec<HashMa
 impl Default for Interpreter {fn default()->Self{Self{scopes:vec![HashMap::new()],constants:vec![HashMap::new()],functions:HashMap::new(),call_depth:0}}}
 impl Interpreter {
     pub fn new()->Self{Self::default()}
+    pub fn get(&self,name:&str)->Option<Value>{self.lookup(name)}
     pub fn execute(&mut self,p:&Program)->Result<(),String>{for s in &p.statements{if let Flow::Return(_)=self.statement(s)?{return Err("return used outside a function".into());}}Ok(())}
     fn declare(&mut self,n:&str,v:Value,c:bool)->Result<(),String>{let i=self.scopes.len()-1;if self.scopes[i].contains_key(n)||self.functions.contains_key(n){return Err(format!("'{n}' is already declared in this scope"));}self.scopes[i].insert(n.into(),v);self.constants[i].insert(n.into(),c);Ok(())}
     fn lookup(&self,n:&str)->Option<Value>{self.scopes.iter().rev().find_map(|s|s.get(n).cloned())}
@@ -189,7 +190,7 @@ impl Interpreter {
         Expr::Unary(op,x)=>{let v=self.eval(x)?;match(op,v){(TokenKind::Minus,Value::Number(n))=>Ok(Value::Number(-n)),(TokenKind::Bang,v)=>Ok(Value::Bool(!Self::truthy(&v))),_=>Err("invalid unary operand".into())}},
         Expr::Binary(l,op,r)=>{let a=self.eval(l)?;if matches!(op,TokenKind::AndAnd)&&!Self::truthy(&a){return Ok(Value::Bool(false));}if matches!(op,TokenKind::OrOr)&&Self::truthy(&a){return Ok(Value::Bool(true));}let b=self.eval(r)?;match(op,a,b){
             (TokenKind::Plus,Value::Number(a),Value::Number(b))=>Ok(Value::Number(a+b)),(TokenKind::Minus,Value::Number(a),Value::Number(b))=>Ok(Value::Number(a-b)),(TokenKind::Star,Value::Number(a),Value::Number(b))=>Ok(Value::Number(a*b)),(TokenKind::Slash,Value::Number(_),Value::Number(b))if b==0.0=>Err("division by zero".into()),(TokenKind::Slash,Value::Number(a),Value::Number(b))=>Ok(Value::Number(a/b)),(TokenKind::Percent,Value::Number(a),Value::Number(b))if b!=0.0=>Ok(Value::Number(a%b)),
-            (TokenKind::Plus,Value::String(a),Value::String(b))=>Ok(Value::String(a+&b)),(TokenKind::Plus,Value::List(mut a),Value::List(b))=>{a.extend(b);Ok(Value::List(a))},
+            (TokenKind::Plus,Value::String(a),Value::String(b))=>Ok(Value::String(format!("{a}{b}"))),(TokenKind::Plus,Value::List(mut a),Value::List(b))=>{a.extend(b);Ok(Value::List(a))},
             (TokenKind::EqualEqual,a,b)=>Ok(Value::Bool(a==b)),(TokenKind::BangEqual,a,b)=>Ok(Value::Bool(a!=b)),
             (TokenKind::Less,Value::Number(a),Value::Number(b))=>Ok(Value::Bool(a<b)),(TokenKind::LessEqual,Value::Number(a),Value::Number(b))=>Ok(Value::Bool(a<=b)),(TokenKind::Greater,Value::Number(a),Value::Number(b))=>Ok(Value::Bool(a>b)),(TokenKind::GreaterEqual,Value::Number(a),Value::Number(b))=>Ok(Value::Bool(a>=b)),
             (TokenKind::AndAnd,a,b)=>Ok(Value::Bool(Self::truthy(&a)&&Self::truthy(&b))),(TokenKind::OrOr,a,b)=>Ok(Value::Bool(Self::truthy(&a)||Self::truthy(&b))),_=>Err("invalid operands for operator".into())
