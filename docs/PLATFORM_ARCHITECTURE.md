@@ -22,7 +22,7 @@ mountain/
     tallo
 ```
 
-This is a target layout; it is not a claim that these packages currently exist.
+The current Rust implementation has `src/bot.rs`, `src/web.rs`, `src/network.rs`, `src/database.rs`, and separate `src/adapters/{discord,baff,yapper}.rs` modules. These are experimental Rust APIs; they are not yet callable from `.mtn` programs. The RustDactyl hosting launcher and Tallo.chat adapter remain unimplemented pending their exact runtime/API contracts.
 
 ## Shared bot contract
 
