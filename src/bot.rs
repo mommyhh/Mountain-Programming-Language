@@ -136,9 +136,9 @@ mod tests {
             platform: "mock".into(), message_id: "1".into(), channel_id: "c".into(),
             author_id: "u".into(), content: "hello".into(),
         };
-        assert_eq!(bot.handle_message(&event).unwrap(), None);
+        assert_eq!(bot.handle_message(&event).await.unwrap(), None);
         event.platform = "discord".into();
-        assert!(bot.handle_message(&event).is_err());
+        assert!(bot.handle_message(&event).await.is_err());
     }
 
     #[test]
