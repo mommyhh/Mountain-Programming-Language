@@ -84,8 +84,10 @@ pub enum Stmt {
     Print(Expr), Expr(Expr), Block(Vec<Stmt>),
     If{condition:Expr,then_branch:Box<Stmt>,else_branch:Option<Box<Stmt>>},
     While{condition:Expr,body:Box<Stmt>},
-    Function{name:String,params:Vec<String>,body:Vec<Stmt>}, Return(Option<Expr>),
+    Function{name:String,params:Vec<Parameter>,body:Vec<Stmt>}, For{name:String,iterable:Expr,body:Box<Stmt>}, Break, Continue, Return(Option<Expr>),
 }
+#[derive(Clone,Debug)]
+pub struct Parameter { pub name:String, pub default:Option<Expr> }
 #[derive(Clone,Debug)]
 pub struct Program { pub statements:Vec<Stmt> }
 
@@ -102,11 +104,14 @@ impl Parser {
     fn block_body(&mut self)->Result<Vec<Stmt>,String>{let mut body=Vec::new();while !self.check(&TokenKind::RightBrace)&&!self.check(&TokenKind::Eof){body.push(self.statement()?);}if !self.take(&TokenKind::RightBrace){return Err(self.error("expected '}'"));}Ok(body)}
     fn statement(&mut self)->Result<Stmt,String>{
         if self.take(&TokenKind::Let)||self.take(&TokenKind::Const){let constant=matches!(self.prev().kind,TokenKind::Const);let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected variable name"))};if !self.take(&TokenKind::Equal){return Err(self.error("expected '=' after variable name"));}let value=self.expression()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Let{name,value,constant});}
-        if self.take(&TokenKind::Fn){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected function name"))};if !self.take(&TokenKind::LeftParen){return Err(self.error("expected '(' after function name"));}let mut params=Vec::new();if !self.check(&TokenKind::RightParen){loop{match self.advance().kind{TokenKind::Ident(n)=>params.push(n),_=>return Err(self.error("expected parameter name"))}if !self.take(&TokenKind::Comma){break;}}}if !self.take(&TokenKind::RightParen){return Err(self.error("expected ')' after parameters"));}if !self.take(&TokenKind::LeftBrace){return Err(self.error("expected function body"));}let body=self.block_body()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Function{name,params,body});}
+        if self.take(&TokenKind::Fn){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected function name"))};if !self.take(&TokenKind::LeftParen){return Err(self.error("expected '(' after function name"));}let mut params=Vec::new();let mut saw_default=false;if !self.check(&TokenKind::RightParen){loop{let pname=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected parameter name"))};let default=if self.take(&TokenKind::Equal){saw_default=true;Some(self.expression()?)}else{if saw_default{return Err(self.error("parameters without defaults cannot follow default parameters"));}None};params.push(Parameter{name:pname,default});if !self.take(&TokenKind::Comma){break;}}}if !self.take(&TokenKind::RightParen){return Err(self.error("expected ')' after parameters"));}if !self.take(&TokenKind::LeftBrace){return Err(self.error("expected function body"));}let body=self.block_body()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Function{name,params,body});}
         if self.take(&TokenKind::Return){let value=if self.check(&TokenKind::Semicolon)||self.check(&TokenKind::RightBrace){None}else{Some(self.expression()?)};self.take(&TokenKind::Semicolon);return Ok(Stmt::Return(value));}
         if self.take(&TokenKind::Print){self.take(&TokenKind::LeftParen);let e=self.expression()?;self.take(&TokenKind::RightParen);self.take(&TokenKind::Semicolon);return Ok(Stmt::Print(e));}
         if self.take(&TokenKind::If){let condition=self.condition()?;let then_branch=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);let else_branch=if self.take(&TokenKind::Else){let branch=Some(Box::new(self.statement()?));self.take(&TokenKind::Semicolon);branch}else{None};return Ok(Stmt::If{condition,then_branch,else_branch});}
         if self.take(&TokenKind::While){let condition=self.condition()?;let body=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);return Ok(Stmt::While{condition,body});}
+        if self.take(&TokenKind::For){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected loop variable after for"))};if !self.take(&TokenKind::In){return Err(self.error("expected 'in' after loop variable"));}let iterable=self.expression()?;let body=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);return Ok(Stmt::For{name,iterable,body});}
+        if self.take(&TokenKind::Break){self.take(&TokenKind::Semicolon);return Ok(Stmt::Break);}
+        if self.take(&TokenKind::Continue){self.take(&TokenKind::Semicolon);return Ok(Stmt::Continue);}
         if self.take(&TokenKind::LeftBrace){return Ok(Stmt::Block(self.block_body()?));}
         if let TokenKind::Ident(name)=self.peek().clone(){if matches!(self.tokens.get(self.current+1).map(|t|&t.kind),Some(TokenKind::Equal)){self.advance();self.advance();let value=self.expression()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Assign{name,value});}}
         let e=self.expression()?;self.take(&TokenKind::Semicolon);Ok(Stmt::Expr(e))
@@ -142,14 +147,14 @@ impl Parser {
 pub enum Value { Number(f64), String(String), Bool(bool), Null, List(Vec<Value>), Dict(HashMap<String,Value>) }
 impl std::fmt::Display for Value {fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Value::Number(n)=>write!(f,"{n}"),Value::String(s)=>write!(f,"{s}"),Value::Bool(b)=>write!(f,"{b}"),Value::Null=>write!(f,"null"),Value::List(v)=>write!(f,"[{}]",v.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")),Value::Dict(v)=>write!(f,"#{{{} }}",v.iter().map(|(k,x)|format!("{k}: {x}")).collect::<Vec<_>>().join(", "))}}}
 #[derive(Clone)]
-struct UserFunction { params:Vec<String>, body:Vec<Stmt> }
-enum Flow { Continue, Return(Value) }
-pub struct Interpreter { scopes:Vec<HashMap<String,Value>>, constants:Vec<HashMap<String,bool>>, functions:HashMap<String,UserFunction>, call_depth:usize }
-impl Default for Interpreter {fn default()->Self{Self{scopes:vec![HashMap::new()],constants:vec![HashMap::new()],functions:HashMap::new(),call_depth:0}}}
+struct UserFunction { params:Vec<Parameter>, body:Vec<Stmt> }
+enum Flow { Next, Return(Value), Break, Continue }
+pub struct Interpreter { scopes:Vec<HashMap<String,Value>>, constants:Vec<HashMap<String,bool>>, functions:HashMap<String,UserFunction>, call_depth:usize, loop_depth:usize }
+impl Default for Interpreter {fn default()->Self{Self{scopes:vec![HashMap::new()],constants:vec![HashMap::new()],functions:HashMap::new(),call_depth:0,loop_depth:0}}}
 impl Interpreter {
     pub fn new()->Self{Self::default()}
     pub fn get(&self,name:&str)->Option<Value>{self.lookup(name)}
-    pub fn execute(&mut self,p:&Program)->Result<(),String>{for s in &p.statements{if let Flow::Return(_)=self.statement(s)?{return Err("return used outside a function".into());}}Ok(())}
+    pub fn execute(&mut self,p:&Program)->Result<(),String>{for s in &p.statements{match self.statement(s)?{Flow::Next=>{},Flow::Return(_)=>return Err("return used outside a function".into()),Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())}}Ok(())}
     fn declare(&mut self,n:&str,v:Value,c:bool)->Result<(),String>{let i=self.scopes.len()-1;if self.scopes[i].contains_key(n)||self.functions.contains_key(n){return Err(format!("'{n}' is already declared in this scope"));}self.scopes[i].insert(n.into(),v);self.constants[i].insert(n.into(),c);Ok(())}
     fn lookup(&self,n:&str)->Option<Value>{self.scopes.iter().rev().find_map(|s|s.get(n).cloned())}
     fn assign(&mut self,n:&str,v:Value)->Result<(),String>{for i in (0..self.scopes.len()).rev(){if self.scopes[i].contains_key(n){if self.constants[i].get(n)==Some(&true){return Err(format!("cannot assign to constant '{n}'"));}self.scopes[i].insert(n.into(),v);return Ok(());}}Err(format!("undefined variable '{n}'"))}
@@ -158,9 +163,12 @@ impl Interpreter {
         Stmt::Let{name,value,constant}=>{let v=self.eval(value)?;self.declare(name,v,*constant)?;},
         Stmt::Assign{name,value}=>{let v=self.eval(value)?;self.assign(name,v)?;},
         Stmt::Print(e)=>println!("{}",self.eval(e)?),Stmt::Expr(e)=>{self.eval(e)?;},
-        Stmt::Block(stmts)=>{self.scopes.push(HashMap::new());self.constants.push(HashMap::new());let result=(||{for st in stmts{if let flow@Flow::Return(_)=self.statement(st)?{return Ok(flow);}}Ok(Flow::Continue)})();self.scopes.pop();self.constants.pop();return result;},
+        Stmt::Block(stmts)=>{self.scopes.push(HashMap::new());self.constants.push(HashMap::new());let result=(||{for st in stmts{if let flow@ (Flow::Return(_) | Flow::Break | Flow::Continue)=self.statement(st)?{return Ok(flow);}}Ok(Flow::Next)})();self.scopes.pop();self.constants.pop();return result;},
         Stmt::If{condition,then_branch,else_branch}=>{if Self::truthy(&self.eval(condition)?){return self.statement(then_branch);}else if let Some(other)=else_branch{return self.statement(other);}},
-        Stmt::While{condition,body}=>{let mut count=0;while Self::truthy(&self.eval(condition)?){if let flow@Flow::Return(_)=self.statement(body)?{return Ok(flow);}count+=1;if count>1_000_000{return Err("loop iteration limit exceeded".into());}}},
+        Stmt::While{condition,body}=>{let mut count=0;self.loop_depth+=1;let result=(||{while Self::truthy(&self.eval(condition)?){match self.statement(body)?{Flow::Next|Flow::Continue=>{},Flow::Break=>break,flow@Flow::Return(_)=>return Ok(flow)}count+=1;if count>1_000_000{return Err("loop iteration limit exceeded".into());}}Ok(Flow::Next)})();self.loop_depth-=1;return result;},
+        Stmt::For{name,iterable,body}=>{let values=match self.eval(iterable)?{Value::List(v)=>v,Value::String(v)=>v.chars().map(|c|Value::String(c.to_string())).collect(),Value::Dict(v)=>v.keys().cloned().map(Value::String).collect(),_=>return Err("for loop expects a list, string, or dictionary".into())};let mut count=0;self.loop_depth+=1;let result=(||{for value in values{self.scopes.push(HashMap::new());self.constants.push(HashMap::new());self.declare(name,value,false)?;let flow=self.statement(body);self.scopes.pop();self.constants.pop();match flow?{Flow::Next|Flow::Continue=>{},Flow::Break=>break,flow@Flow::Return(_)=>return Ok(flow)}count+=1;if count>1_000_000{return Err("loop iteration limit exceeded".into());}}Ok(Flow::Next)})();self.loop_depth-=1;return result;},
+        Stmt::Break=>{if self.loop_depth==0{return Err("break used outside a loop".into());}return Ok(Flow::Break);},
+        Stmt::Continue=>{if self.loop_depth==0{return Err("continue used outside a loop".into());}return Ok(Flow::Continue);},
         Stmt::Function{name,params,body}=>{if self.functions.contains_key(name)||self.lookup(name).is_some(){return Err(format!("'{name}' is already declared"));}self.functions.insert(name.clone(),UserFunction{params:params.clone(),body:body.clone()});},
         Stmt::Return(value)=>{if self.call_depth==0{return Err("return used outside a function".into());}return Ok(Flow::Return(if let Some(e)=value{self.eval(e)?}else{Value::Null}));}
     }Ok(Flow::Continue)}
@@ -173,11 +181,11 @@ impl Interpreter {
             _=>{}
         }
         let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;
-        if f.params.len()!=args.len(){return Err(format!("function '{name}' expects {} arguments, received {}",f.params.len(),args.len()));}
+        let required=f.params.iter().filter(|p|p.default.is_none()).count();if args.len()<required||args.len()>f.params.len(){return Err(format!("function '{name}' expects {}..{} arguments, received {}",required,f.params.len(),args.len()));}
         if self.call_depth>=256{return Err("maximum function call depth exceeded".into());}
         self.call_depth+=1;self.scopes.push(HashMap::new());self.constants.push(HashMap::new());
-        for (p,v) in f.params.iter().zip(args){let idx=self.scopes.len()-1;self.scopes[idx].insert(p.clone(),v);self.constants[idx].insert(p.clone(),false);}
-        let result=(||{for (index,st) in f.body.iter().enumerate(){if index+1==f.body.len(){if let Stmt::Expr(expression)=st{return self.eval(expression);}}if let flow@Flow::Return(_)=self.statement(st)?{if let Flow::Return(v)=flow{return Ok(v);}}}Ok(Value::Null)})();
+        for (index,p) in f.params.iter().enumerate(){let value=if let Some(v)=args.get(index){v.clone()}else if let Some(default)=&p.default{self.eval(default)?}else{return Err(format!("missing argument '{}' for function '{name}'",p.name));};let idx=self.scopes.len()-1;self.scopes[idx].insert(p.name.clone(),value);self.constants[idx].insert(p.name.clone(),false);}
+        let result=(||{for (index,st) in f.body.iter().enumerate(){if index+1==f.body.len(){if let Stmt::Expr(expression)=st{return self.eval(expression);}}match self.statement(st)?{Flow::Return(v)=>return Ok(v),Flow::Break|Flow::Continue=>return Err("loop control cannot cross a function boundary".into()),Flow::Next=>{}}}Ok(Value::Null)})();
         self.scopes.pop();self.constants.pop();self.call_depth-=1;result
     }
     fn eval(&mut self,e:&Expr)->Result<Value,String>{match e{
@@ -215,4 +223,11 @@ mod tests{
     #[test]fn dictionaries_and_lookup_work(){let p=parse("let user = #{name: \"Mountain\", level: 2}; let name = user[\"name\"];").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("name"),Some(Value::String("Mountain".into())));}
     #[test]fn function_locals_do_not_leak(){let p=parse("fn f(x) { let local = x + 1; return local; } let result = f(4);").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert!(i.lookup("local").is_none());assert_eq!(i.lookup("result"),Some(Value::Number(5.0)));}
     #[test]fn return_outside_function_is_rejected(){let p=parse("return 3;").unwrap();let mut i=Interpreter::new();assert!(i.execute(&p).is_err());}
+
+    #[test]fn native_for_loops_iterate_lists(){let p=parse("let total = 0; for n in [1, 2, 3] { total = total + n; }").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("total"),Some(Value::Number(6.0)));}
+    #[test]fn native_for_loops_iterate_strings(){let p=parse("let out = \"\"; for c in \"ab\" { out = out + c; }").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("out"),Some(Value::String("ab".into())));}
+    #[test]fn break_and_continue_work_in_nested_control_flow(){let p=parse("let total = 0; for n in [1,2,3,4,5] { if n == 2 { continue; } if n == 5 { break; } total = total + n; }").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("total"),Some(Value::Number(8.0)));}
+    #[test]fn while_break_and_continue_work(){let p=parse("let n = 0; let total = 0; while n < 8 { n = n + 1; if n == 2 { continue; } if n == 5 { break; } total = total + n; }").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("total"),Some(Value::Number(8.0)));}
+    #[test]fn default_parameters_work_natively(){let p=parse("fn greet(name, suffix = \"!\") { name + suffix } let a = greet(\"Mountain\"); let b = greet(\"Mountain\", \"?\");").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("a"),Some(Value::String("Mountain!".into())));assert_eq!(i.lookup("b"),Some(Value::String("Mountain?".into())));}
+    #[test]fn required_parameters_cannot_follow_defaults(){assert!(parse("fn bad(a = 1, b) { b }").is_err());}
 }
