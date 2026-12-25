@@ -1,6 +1,7 @@
 mod native;
 mod bytecode;
 mod bot;
+mod web;
 
 use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
