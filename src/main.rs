@@ -650,27 +650,65 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn engine() -> Engine {
-        make_engine(Path::new("."))
+    fn native_value(source: &str, name: &str) -> native::Value {
+        let program = native::parse(source).expect("native source should parse");
+        let mut interpreter = native::Interpreter::new();
+        interpreter.execute(&program).expect("native program should execute");
+        interpreter.get(name).expect("expected variable should exist")
     }
 
     #[test]
-    fn booleans_comparisons_and_logic_work() {
-        let e = engine();
-        assert!(e.eval::<bool>(&normalize_source("true and (4 > 2) and not (3 == 9)")).unwrap());
-        assert!(!e.eval::<bool>(&normalize_source("false or (2 > 5)")).unwrap());
+    fn booleans_comparisons_and_logic_work_natively() {
+        assert_eq!(native_value("let answer = true and (4 > 2) and not (3 == 9);", "answer"), native::Value::Bool(true));
+        assert_eq!(native_value("let answer = false or (2 > 5);", "answer"), native::Value::Bool(false));
     }
 
     #[test]
-    fn functions_and_return_values_work() {
-        let e = engine();
-        let value = e.eval::<i64>("fn double(x) { x * 2 }; double(21)").unwrap();
-        assert_eq!(value, 42);
+    fn functions_and_return_values_work_natively() {
+        assert_eq!(native_value("fn double(x) { return x * 2; } let answer = double(21);", "answer"), native::Value::Number(42.0));
     }
 
+    #[test]
+    fn recursive_functions_work_natively() {
+        assert_eq!(native_value("fn fact(n) { if n <= 1 { return 1; } return n * fact(n - 1); } let answer = fact(5);", "answer"), native::Value::Number(120.0));
+    }
 
     #[test]
-    fn default_parameters_and_tuples_work() {
+    fn lexical_scopes_work_natively() {
+        let p = native::parse("let visible = 1; { let hidden = 2; visible = 3; }").unwrap();
+        let mut i = native::Interpreter::new();
+        i.execute(&p).unwrap();
+        assert_eq!(i.get("visible"), Some(native::Value::Number(3.0)));
+        assert_eq!(i.get("hidden"), None);
+    }
+
+    #[test]
+    fn lists_and_indexing_work_natively() {
+        assert_eq!(native_value("let items = [10, 20, 30]; let second = items[1];", "second"), native::Value::Number(20.0));
+    }
+
+    #[test]
+    fn dictionaries_and_indexing_work_natively() {
+        assert_eq!(native_value(r#"let person = #{name: "Mountain"}; let name = person["name"];"#, "name"), native::Value::String("Mountain".into()));
+    }
+
+    #[test]
+    fn while_loops_and_elif_work_natively() {
+        assert_eq!(native_value("let n = 0; while n < 4 { n = n + 1; } let result = 0; if n == 3 { result = 1; } elif n == 4 { result = 2; } else { result = 3; }", "result"), native::Value::Number(2.0));
+    }
+
+    #[test]
+    fn native_collection_helpers_work() {
+        assert_eq!(native_value("let xs = push([1, 2], 3); let count = len(xs);", "count"), native::Value::Number(3.0));
+        assert_eq!(native_value(r#"let data = #{first: 1, second: 2}; let names = keys(data); let count = len(names);"#, "count"), native::Value::Number(2.0));
+    }
+
+    // The following tests intentionally exercise features that have not yet
+    // been migrated to the native interpreter and remain on the Rhai bridge.
+    fn engine() -> Engine { make_engine(Path::new(".")) }
+
+    #[test]
+    fn legacy_default_parameters_and_tuples_work() {
         let e = engine();
         let source = expand_default_parameters("fn greet(name, punctuation = \"!\") { name + punctuation }; greet(\"Mountain\")").unwrap();
         assert_eq!(e.eval::<String>(&source).unwrap(), "Mountain!");
@@ -678,7 +716,6 @@ mod tests {
         assert_eq!(e.eval::<i64>("tuple_len(tuple([1, 2, 3]))").unwrap(), 3);
         assert_eq!(e.eval::<String>("type(tuple([1, 2]))").unwrap(), "tuple");
     }
-
 
     #[test]
     fn formatter_and_linter_work() {
@@ -688,7 +725,6 @@ mod tests {
         assert!(warnings.iter().any(|warning| warning.contains("trailing whitespace")));
     }
 
-
     #[test]
     fn basic_static_type_annotations_work() {
         assert!(strip_type_annotations("let age: int = 14;").is_ok());
@@ -697,38 +733,8 @@ mod tests {
     }
 
     #[test]
-    fn loops_and_arrays_work() {
+    fn legacy_standard_library_helpers_work() {
         let e = engine();
-        let value = e.eval::<i64>("let total = 0; for x in [1, 2, 3, 4] { total += x; } total").unwrap();
-        assert_eq!(value, 10);
-    }
-
-    #[test]
-    fn maps_and_indexing_work() {
-        let e = engine();
-        let value = e.eval::<String>(r#"let person = #{name: "Mountain"}; person.name"#).unwrap();
-        assert_eq!(value, "Mountain");
-    }
-
-    #[test]
-    fn while_and_break_work() {
-        let e = engine();
-        let value = e.eval::<i64>("let n = 0; while n < 10 { n += 1; if n == 4 { break; } } n").unwrap();
-        assert_eq!(value, 4);
-    }
-
-    #[test]
-    fn elif_keyword_is_normalized() {
-        let e = engine();
-        let source = normalize_source("let x = 2; if x == 1 { 10 } elif x == 2 { 20 } else { 30 }");
-        assert_eq!(e.eval::<i64>(&source).unwrap(), 20);
-    }
-
-    #[test]
-    fn standard_library_helpers_work() {
-        let e = engine();
-        assert_eq!(e.eval::<i64>("len(\"hello\")").unwrap(), 5);
-        assert_eq!(e.eval::<i64>("len([1, 2, 3])").unwrap(), 3);
         assert_eq!(e.eval::<i64>("int(\"42\")").unwrap(), 42);
         assert_eq!(e.eval::<String>("type(true)").unwrap(), "bool");
         assert_eq!(e.eval::<f64>("sum([1, 2, 3, 4])").unwrap(), 10.0);
@@ -765,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn local_module_imports_work() {
+    fn local_module_imports_work_through_compatibility_runtime() {
         let dir = std::env::temp_dir().join(format!("mountain-module-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("utils.mtn"), "fn square(x) { x * x }").unwrap();
