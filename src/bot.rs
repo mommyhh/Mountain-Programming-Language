@@ -21,7 +21,7 @@ pub struct OutgoingMessage {
 
 pub trait PlatformAdapter: Send + Sync {
     fn platform_id(&self) -> &'static str;
-    fn send_message(&self, message: OutgoingMessage) -> Result<String, String>;
+    async fn send_message(&self, message: OutgoingMessage) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug)]
@@ -86,12 +86,12 @@ impl<A: PlatformAdapter> Bot<A> {
 
     pub fn commands_mut(&mut self) -> &mut CommandRegistry { &mut self.commands }
 
-    pub fn handle_message(&self, event: &MessageEvent) -> Result<Option<String>, String> {
+    pub async fn handle_message(&self, event: &MessageEvent) -> Result<Option<String>, String> {
         if event.platform != self.adapter.platform_id() {
             return Err(format!("event platform '{}' does not match adapter '{}'", event.platform, self.adapter.platform_id()));
         }
         match self.commands.dispatch(event)? {
-            Some(message) => self.adapter.send_message(message).map(Some),
+            Some(message) => self.adapter.send_message(message).await.map(Some),
             None => Ok(None),
         }
     }
@@ -105,7 +105,7 @@ mod tests {
     struct MockAdapter { sent: std::sync::Mutex<Vec<OutgoingMessage>> }
     impl PlatformAdapter for MockAdapter {
         fn platform_id(&self) -> &'static str { "mock" }
-        fn send_message(&self, message: OutgoingMessage) -> Result<String, String> {
+        async fn send_message(&self, message: OutgoingMessage) -> Result<String, String> {
             self.sent.lock().map_err(|e| e.to_string())?.push(message);
             Ok("mock-message-id".into())
         }
@@ -114,8 +114,8 @@ mod tests {
         Ok(format!("pong:{}:{}", ctx.author_id, args.join(",")))
     }
 
-    #[test]
-    fn routes_commands_through_platform_adapter() {
+    #[tokio::test]
+    async fn routes_commands_through_platform_adapter() {
         let adapter = MockAdapter::default();
         let mut bot = Bot::new(adapter, "!");
         bot.commands_mut().register("ping", ping).unwrap();
@@ -123,11 +123,11 @@ mod tests {
             platform: "mock".into(), message_id: "1".into(), channel_id: "general".into(),
             author_id: "user-1".into(), content: "!ping a b".into(),
         };
-        assert_eq!(bot.handle_message(&event).unwrap(), Some("mock-message-id".into()));
+        assert_eq!(bot.handle_message(&event).await.unwrap(), Some("mock-message-id".into()));
     }
 
-    #[test]
-    fn ignores_non_commands_and_rejects_wrong_platform() {
+    #[tokio::test]
+    async fn ignores_non_commands_and_rejects_wrong_platform() {
         let adapter = MockAdapter::default();
         let mut bot = Bot::new(adapter, "!");
         bot.commands_mut().register("ping", ping).unwrap();
