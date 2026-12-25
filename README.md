@@ -101,11 +101,11 @@ fn square(value) {
 Then import and call it:
 
 ```rhai
-import "math_utils" as math;
-print(math::square(7));
+import "math_utils";
+print(square(7));
 ```
 
-Modules are resolved from the entry file's directory and use the `.mtn` extension.
+Native imports resolve from the importing file's directory and use the `.mtn` extension. Imported declarations share the current module scope; aliases and namespaced exports are not implemented yet.
 
 ## Interactive REPL
 
