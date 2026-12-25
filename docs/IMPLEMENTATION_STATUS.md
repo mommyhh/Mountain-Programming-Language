@@ -18,7 +18,7 @@ This document distinguishes features implemented in the current Rust executable 
 
 ## Not yet implemented
 
-- A Mountain-owned lexer, parser, AST, evaluator, and bytecode instruction set replacing Rhai.
+- A complete replacement for Rhai: the native lexer, parser, AST, and interpreter now handle a core subset, while unsupported syntax still falls back to Rhai. Native bytecode/compiler is not yet implemented.
 - Full static type inference and checking, typed function signatures, generics, and interfaces/traits.
 - Classes, constructors, methods, inheritance, and polymorphism.
 - Pattern matching.
@@ -28,8 +28,21 @@ This document distinguishes features implemented in the current Rust executable 
 - A hosted package registry, remote publishing, dependency resolution, and lockfiles.
 - A production formatter and linter with complete syntax-aware formatting and semantic diagnostics.
 
-## Architecture note
+## Native frontend migration
 
-The current executable still embeds Rhai for parsing and evaluation and uses Grain for bytecode compilation/VM execution. The default-parameter and annotation features are compatibility transformations around that engine. They do not constitute an independent Mountain frontend.
+The first Mountain-owned frontend lives in `src/native.rs` and includes:
 
-The next architectural milestone is a native frontend in separate Rust modules, with lexer tokens and source spans, an AST, a parser, a typed runtime value model, and conformance tests. Existing Rhai execution should remain available until the native runtime can pass the same test suite.
+- A lexer with token kinds and line/column source spans.
+- An AST for declarations, assignments, expressions, print statements, blocks, conditionals, and while loops.
+- A recursive-descent / precedence-climbing parser.
+- A native value model and tree-walking interpreter.
+- Initial tests for tokenization, AST construction, evaluation, and constant reassignment.
+
+The executable now tries the native interpreter first for this supported core syntax. If the source uses syntax not yet implemented by the native frontend (such as functions, collections, imports, or for-loops), execution continues through the Rhai compatibility runtime. This is an incremental migration, not a full Rhai removal. Grain bytecode compilation still uses the existing Rhai AST.
+
+## Remaining migration work
+
+- Expand native syntax and runtime support for functions, returns, lexical scopes, collections, modules, loops, and type annotations.
+- Preserve and port the existing language conformance tests to the native interpreter.
+- Add native diagnostics with source spans throughout parsing and evaluation.
+- Build a Mountain-owned bytecode format, compiler, and VM before removing Grain/Rhai dependencies.
