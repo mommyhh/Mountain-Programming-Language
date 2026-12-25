@@ -137,8 +137,8 @@ impl Interpreter {
         Stmt::Assign{name,value}=>{if self.constants.get(name)==Some(&true){return Err(format!("cannot assign to constant '{name}'"));}if !self.values.contains_key(name){return Err(format!("undefined variable '{name}'"));}let v=self.eval(value)?;self.values.insert(name.clone(),v);},
         Stmt::Print(e)=>println!("{}",self.eval(e)?),Stmt::Expr(e)=>{self.eval(e)?;},
         Stmt::Block(stmts)=>for st in stmts{self.statement(st)?;},
-        Stmt::If{condition,then_branch,else_branch}=>if self.truthy(&self.eval(condition)?){self.statement(then_branch)?;}else if let Some(other)=else_branch{self.statement(other)?;},
-        Stmt::While{condition,body}=>{let mut iterations=0usize;while self.truthy(&self.eval(condition)?){self.statement(body)?;iterations+=1;if iterations>1_000_000{return Err("loop iteration limit exceeded".into());}}},
+        Stmt::If{condition,then_branch,else_branch}=>{let test=self.eval(condition)?;if self.truthy(&test){self.statement(then_branch)?;}else if let Some(other)=else_branch{self.statement(other)?;}},
+        Stmt::While{condition,body}=>{let mut iterations=0usize;loop{let test=self.eval(condition)?;if !self.truthy(&test){break;}self.statement(body)?;iterations+=1;if iterations>1_000_000{return Err("loop iteration limit exceeded".into());}}},
     }Ok(())}
     fn truthy(&self,v:&Value)->bool{match v{Value::Bool(b)=>*b,Value::Null=>false,Value::Number(n)=>*n!=0.0,Value::String(s)=>!s.is_empty()}}
     fn eval(&mut self,e:&Expr)->Result<Value,String>{match e{
@@ -158,7 +158,11 @@ impl Interpreter {
 
 pub fn parse(source:&str)->Result<Program,String>{let tokens=Lexer::new(source).tokenize().map_err(|e|format!("{} at line {}, column {}",e.message,e.span.line,e.span.column))?;Parser::new(tokens).parse()}
 pub fn run(source:&str)->Result<bool,String>{
-    let program=match parse(source){Ok(p)=>p,Err(e) if e.contains("expected expression")||e.contains("expected variable name")||e.contains("expected '='")=>return Ok(false),Err(e)=>return Err(e)};
+    let program=match parse(source){
+        Ok(p)=>p,
+        Err(e) if e.contains("unexpected character")||e.contains("expected expression")||e.contains("expected variable name")||e.contains("expected '='")=>return Ok(false),
+        Err(e)=>return Err(e)
+    };
     let mut interpreter=Interpreter::new();interpreter.execute(&program)?;Ok(true)
 }
 
