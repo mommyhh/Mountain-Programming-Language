@@ -10,14 +10,16 @@ use std::collections::HashMap;
 pub enum Op {
     Constant(Value), Load(String), Store(String), Pop, Print,
     Unary(TokenKind), Binary(TokenKind), MakeList(usize), MakeDict(Vec<String>), Index,
-    Jump(usize), JumpIfFalse(usize), Halt,
+    Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize), Halt,
 }
 
 #[derive(Clone, Debug)]
 pub struct Chunk { pub code: Vec<Op> }
 
 #[derive(Default)]
-pub struct Compiler { code: Vec<Op>, loops: Vec<Vec<usize>> }
+pub struct Compiler { code: Vec<Op>, loops: Vec<LoopPatch> }
+#[derive(Default)]
+struct LoopPatch { start: usize, breaks: Vec<usize> }
 
 impl Compiler {
     pub fn compile(program: &Program) -> Result<Chunk, String> {
@@ -29,7 +31,7 @@ impl Compiler {
 
     fn emit(&mut self, op: Op) -> usize { let at = self.code.len(); self.code.push(op); at }
     fn patch(&mut self, at: usize, target: usize) {
-        match &mut self.code[at] { Op::Jump(v) | Op::JumpIfFalse(v) => *v = target, _ => unreachable!() }
+        match &mut self.code[at] { Op::Jump(v) | Op::JumpIfFalse(v) | Op::JumpIfTrue(v) => *v = target, _ => unreachable!() }
     }
 
     fn statement(&mut self, s: &Stmt) -> Result<(), String> {
@@ -54,25 +56,24 @@ impl Compiler {
                 let start = self.code.len();
                 self.expression(condition)?;
                 let exit = self.emit(Op::JumpIfFalse(usize::MAX));
-                self.loops.push(Vec::new());
+                self.loops.push(LoopPatch { start, breaks: Vec::new() });
                 self.statement(body)?;
                 self.emit(Op::Jump(start));
                 let end = self.code.len();
                 self.patch(exit, end);
-                for jump in self.loops.pop().unwrap() { self.patch(jump, end); }
+                for jump in self.loops.pop().unwrap().breaks { self.patch(jump, end); }
             }
             Stmt::Break => {
                 if self.loops.is_empty() { return Err("break outside loop".into()); }
                 let jump = self.emit(Op::Jump(usize::MAX));
-                self.loops.last_mut().unwrap().push(jump);
+                self.loops.last_mut().unwrap().breaks.push(jump);
             }
             Stmt::Continue => {
                 if self.loops.is_empty() { return Err("continue outside loop".into()); }
-                // Continue targets are represented by the active loop's
-                // condition address, stored as the first sentinel jump.
-                return Err("continue bytecode is not yet supported by this VM version".into());
+                let target = self.loops.last().unwrap().start;
+                self.emit(Op::Jump(target));
             }
-            Stmt::Function { .. } | Stmt::For { .. } | Stmt::Return(_) =>
+            Stmt::Function { .. } | Stmt::For { .. } | Stmt::Import(_) | Stmt::Return(_) =>
                 return Err("this construct is not yet supported by the native bytecode compiler".into()),
         }
         Ok(())
@@ -87,7 +88,23 @@ impl Compiler {
             Expr::Variable(name) => { self.emit(Op::Load(name.clone())); }
             Expr::Unary(op, value) => { self.expression(value)?; self.emit(Op::Unary(op.clone())); }
             Expr::Binary(left, op, right) => {
-                self.expression(left)?; self.expression(right)?; self.emit(Op::Binary(op.clone()));
+                if matches!(op, TokenKind::AndAnd) {
+                    self.expression(left)?;
+                    let no = self.emit(Op::JumpIfFalse(usize::MAX));
+                    self.expression(right)?;
+                    let end = self.emit(Op::Jump(usize::MAX));
+                    self.patch(no, self.code.len());
+                    self.emit(Op::Constant(Value::Bool(false)));
+                    self.patch(end, self.code.len());
+                } else if matches!(op, TokenKind::OrOr) {
+                    self.expression(left)?;
+                    let yes = self.emit(Op::JumpIfTrue(usize::MAX));
+                    self.expression(right)?;
+                    let end = self.emit(Op::Jump(usize::MAX));
+                    self.patch(yes, self.code.len());
+                    self.emit(Op::Constant(Value::Bool(true)));
+                    self.patch(end, self.code.len());
+                } else { self.expression(left)?; self.expression(right)?; self.emit(Op::Binary(op.clone())); }
             }
             Expr::List(items) => {
                 for item in items { self.expression(item)?; }
@@ -138,7 +155,7 @@ impl Vm {
                 }
                 Op::MakeList(count) => {
                     if stack.len() < *count { return Err("bytecode stack underflow".into()); }
-                    let values = stack.split_off(stack.len() - count);
+                    let values = stack.split_off(stack.len() - *count);
                     stack.push(Value::List(values));
                 }
                 Op::MakeDict(keys) => {
@@ -158,6 +175,7 @@ impl Vm {
                 }
                 Op::Jump(target) => { ip = *target; continue; }
                 Op::JumpIfFalse(target) => { if !truthy(&pop(&mut stack)?) { ip = *target; continue; } }
+                Op::JumpIfTrue(target) => { if truthy(&pop(&mut stack)?) { ip = *target; continue; } }
                 Op::Halt => return Ok(()),
             }
             ip += 1;
@@ -224,6 +242,11 @@ mod tests {
     fn compiles_lists_and_dictionaries() {
         let vm = execute("let xs = [2, 3]; let d = #{name: \"Mountain\"}; print(xs[1]); print(d[\"name\"]);");
         assert_eq!(vm.output, vec!["3", "Mountain"]);
+    }
+    #[test]
+    fn compiles_continue_and_short_circuit_logic() {
+        let vm = execute("let n = 0; let sum = 0; while n < 5 { n = n + 1; if n == 2 { continue; } sum = sum + n; } if false and (1 / 0 == 0) { print(\"bad\"); } else { print(sum); }");
+        assert_eq!(vm.output, vec!["13"]);
     }
     #[test]
     fn rejects_unsupported_features_instead_of_falling_back() {
