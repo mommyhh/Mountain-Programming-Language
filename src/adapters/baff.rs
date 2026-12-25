@@ -129,6 +129,26 @@ mod tests {
 }
 
 
+
+/// Routes a baff.gg MESSAGE_CREATE gateway event through the shared command router.
+pub async fn dispatch_gateway_event(
+    bot: &crate::bot::Bot<BaffClient>,
+    payload: &Value,
+) -> Result<bool, String> {
+    if payload.get("t").and_then(Value::as_str) != Some("MESSAGE_CREATE") { return Ok(false); }
+    let data = payload.get("d").unwrap_or(&Value::Null);
+    if data.pointer("/author/bot").and_then(Value::as_bool) == Some(true) { return Ok(false); }
+    let event = crate::bot::MessageEvent {
+        platform: "baff.gg".into(),
+        message_id: data.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        channel_id: data.get("channel_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        author_id: data.pointer("/author/id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        content: data.get("content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+    };
+    if event.channel_id.is_empty() || event.author_id.is_empty() { return Ok(false); }
+    Ok(bot.handle_message(&event).await?.is_some())
+}
+
 impl crate::bot::PlatformAdapter for BaffClient {
     fn platform_id(&self) -> &'static str { "baff.gg" }
     async fn send_message(&self, message: crate::bot::OutgoingMessage) -> Result<String, String> {
