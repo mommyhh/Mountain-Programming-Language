@@ -1,3 +1,5 @@
+mod native;
+
 use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
 
@@ -321,6 +323,12 @@ fn source_base(path: &Path) -> PathBuf {
 }
 
 fn run_source(source: &str, filename: &str, base: &Path) -> Result<(), String> {
+    // Prefer Mountain's own frontend for its supported core syntax. The Rhai
+    // engine remains a compatibility fallback while the native runtime grows.
+    match native::run(source).map_err(|e| format!("{filename}: {e}"))? {
+        true => return Ok(()),
+        false => {}
+    }
     let engine = make_engine(base);
     let mut scope = Scope::new();
     engine.run_with_scope(&mut scope, source)
