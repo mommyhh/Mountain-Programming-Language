@@ -6,7 +6,7 @@ pub struct Span { pub start: usize, pub end: usize, pub line: usize, pub column:
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
     Ident(String), Number(f64), String(String),
-    Let, Const, True, False, Null, If, Else, While, Print, Fn, Return,
+    Let, Const, True, False, Null, If, Elif, Else, While, Print, Fn, Return,
     For, Import, Break, Continue, In,
     Plus, Minus, Star, Slash, Percent, Equal, EqualEqual, Bang, BangEqual,
     Less, LessEqual, Greater, GreaterEqual, AndAnd, OrOr,
@@ -39,7 +39,7 @@ impl Lexer {
             let (start,line,column)=(self.index,self.line,self.column);
             let kind=if c.is_ascii_alphabetic()||c=='_' {
                 let mut w=String::new();while self.peek().is_ascii_alphanumeric()||self.peek()=='_'{w.push(self.advance());}
-                match w.as_str(){"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"elif"=>TokenKind::Else,"and"=>TokenKind::AndAnd,"or"=>TokenKind::OrOr,"not"=>TokenKind::Bang,"while"=>TokenKind::While,"print"=>TokenKind::Print,"fn"=>TokenKind::Fn,"return"=>TokenKind::Return,"for"=>TokenKind::For,"import"=>TokenKind::Import,"break"=>TokenKind::Break,"continue"=>TokenKind::Continue,"in"=>TokenKind::In,_=>TokenKind::Ident(w)}
+                match w.as_str(){"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"elif"=>TokenKind::Elif,"and"=>TokenKind::AndAnd,"or"=>TokenKind::OrOr,"not"=>TokenKind::Bang,"while"=>TokenKind::While,"print"=>TokenKind::Print,"fn"=>TokenKind::Fn,"return"=>TokenKind::Return,"for"=>TokenKind::For,"import"=>TokenKind::Import,"break"=>TokenKind::Break,"continue"=>TokenKind::Continue,"in"=>TokenKind::In,_=>TokenKind::Ident(w)}
             }else if c.is_ascii_digit(){
                 let mut n=String::new();while self.peek().is_ascii_digit(){n.push(self.advance());}
                 if self.peek()=='.'&&self.next().is_ascii_digit(){n.push(self.advance());while self.peek().is_ascii_digit(){n.push(self.advance());}}
@@ -107,7 +107,7 @@ impl Parser {
         if self.take(&TokenKind::Fn){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected function name"))};if !self.take(&TokenKind::LeftParen){return Err(self.error("expected '(' after function name"));}let mut params=Vec::new();let mut saw_default=false;if !self.check(&TokenKind::RightParen){loop{let pname=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected parameter name"))};let default=if self.take(&TokenKind::Equal){saw_default=true;Some(self.expression()?)}else{if saw_default{return Err(self.error("parameters without defaults cannot follow default parameters"));}None};params.push(Parameter{name:pname,default});if !self.take(&TokenKind::Comma){break;}}}if !self.take(&TokenKind::RightParen){return Err(self.error("expected ')' after parameters"));}if !self.take(&TokenKind::LeftBrace){return Err(self.error("expected function body"));}let body=self.block_body()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Function{name,params,body});}
         if self.take(&TokenKind::Return){let value=if self.check(&TokenKind::Semicolon)||self.check(&TokenKind::RightBrace){None}else{Some(self.expression()?)};self.take(&TokenKind::Semicolon);return Ok(Stmt::Return(value));}
         if self.take(&TokenKind::Print){self.take(&TokenKind::LeftParen);let e=self.expression()?;self.take(&TokenKind::RightParen);self.take(&TokenKind::Semicolon);return Ok(Stmt::Print(e));}
-        if self.take(&TokenKind::If){let condition=self.condition()?;let then_branch=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);let else_branch=if self.take(&TokenKind::Else){let branch=Some(Box::new(self.statement()?));self.take(&TokenKind::Semicolon);branch}else{None};return Ok(Stmt::If{condition,then_branch,else_branch});}
+        if self.take(&TokenKind::If){return self.conditional_after_keyword();}
         if self.take(&TokenKind::While){let condition=self.condition()?;let body=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);return Ok(Stmt::While{condition,body});}
         if self.take(&TokenKind::For){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected loop variable after for"))};if !self.take(&TokenKind::In){return Err(self.error("expected 'in' after loop variable"));}let iterable=self.expression()?;let body=Box::new(self.statement()?);self.take(&TokenKind::Semicolon);return Ok(Stmt::For{name,iterable,body});}
         if self.take(&TokenKind::Break){self.take(&TokenKind::Semicolon);return Ok(Stmt::Break);}
@@ -115,6 +115,19 @@ impl Parser {
         if self.take(&TokenKind::LeftBrace){return Ok(Stmt::Block(self.block_body()?));}
         if let TokenKind::Ident(name)=self.peek().clone(){if matches!(self.tokens.get(self.current+1).map(|t|&t.kind),Some(TokenKind::Equal)){self.advance();self.advance();let value=self.expression()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Assign{name,value});}}
         let e=self.expression()?;self.take(&TokenKind::Semicolon);Ok(Stmt::Expr(e))
+    }
+    fn conditional_after_keyword(&mut self)->Result<Stmt,String>{
+        let condition=self.condition()?;
+        let then_branch=Box::new(self.statement()?);
+        self.take(&TokenKind::Semicolon);
+        let else_branch=if self.take(&TokenKind::Elif){
+            Some(Box::new(self.conditional_after_keyword()?))
+        }else if self.take(&TokenKind::Else){
+            let branch=Box::new(self.statement()?);
+            self.take(&TokenKind::Semicolon);
+            Some(branch)
+        }else{None};
+        Ok(Stmt::If{condition,then_branch,else_branch})
     }
     fn condition(&mut self)->Result<Expr,String>{if self.take(&TokenKind::LeftParen){let e=self.expression()?;if !self.take(&TokenKind::RightParen){return Err(self.error("expected ')'"));}Ok(e)}else{self.expression()}}
     fn expression(&mut self)->Result<Expr,String>{self.or()}
