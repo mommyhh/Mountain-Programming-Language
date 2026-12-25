@@ -71,6 +71,40 @@ impl YapperClient {
     }
 }
 
+
+/// Fetch one Yapper event page and route message events through the shared
+/// command framework. The caller owns the long-running loop and shutdown policy.
+pub async fn dispatch_events(
+    bot: &crate::bot::Bot<YapperClient>,
+    after: &mut u64,
+    wait_seconds: u8,
+) -> Result<usize, String> {
+    let page = bot.adapter().fetch_events(*after, wait_seconds).await?;
+    let events = page.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut dispatched = 0usize;
+    for event in events {
+        let id = event.get("id").and_then(Value::as_u64).unwrap_or(0);
+        if id <= *after { continue; }
+        *after = id;
+        if event.get("type").and_then(Value::as_str) != Some("message") { continue; }
+        let data = event.get("data").unwrap_or(&Value::Null);
+        if data.get("author_bot").and_then(Value::as_bool) == Some(true) { continue; }
+        let message = crate::bot::MessageEvent {
+            platform: "yapper.website".into(),
+            message_id: data.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            channel_id: data.get("channel_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            author_id: data.get("author_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            content: data.get("content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        };
+        if message.channel_id.is_empty() || message.author_id.is_empty() { continue; }
+        if bot.handle_message(&message).await?.is_some() { dispatched += 1; }
+    }
+    if let Some(last) = page.get("last").and_then(Value::as_u64) {
+        *after = (*after).max(last);
+    }
+    Ok(dispatched)
+}
+
 impl crate::bot::PlatformAdapter for YapperClient {
     fn platform_id(&self) -> &'static str { "yapper.website" }
     async fn send_message(&self, message: crate::bot::OutgoingMessage) -> Result<String, String> {
