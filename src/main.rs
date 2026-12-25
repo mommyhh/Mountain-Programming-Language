@@ -3,6 +3,8 @@ mod bytecode;
 mod bot;
 mod web;
 mod adapters;
+mod network;
+mod database;
 
 use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
