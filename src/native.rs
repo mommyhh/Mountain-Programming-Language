@@ -222,9 +222,10 @@ impl Interpreter {
     }}
 }
 pub fn parse(source:&str)->Result<Program,String>{let tokens=Lexer::new(source).tokenize().map_err(|e|format!("{} at line {}, column {}",e.message,e.span.line,e.span.column))?;Parser::new(tokens).parse()}
-pub fn run(source:&str)->Result<bool,String>{
-    let program=match parse(source){Ok(p)=>p,Err(e) if e.contains("unexpected character")||e.contains("expected expression")||e.contains("expected variable name")||e.contains("expected '='")||e.contains("expected function name")=>return Ok(false),Err(e)=>return Err(e)};
-    let mut i=Interpreter::new();i.execute(&program)?;Ok(true)
+pub fn run(source:&str)->Result<bool,String>{run_from(source,&std::env::current_dir().map_err(|e|e.to_string())?)}
+pub fn run_from(source:&str,base:&Path)->Result<bool,String>{
+    let program=match parse(source){Ok(p)=>p,Err(e) if e.contains("unexpected character")||e.contains("expected expression")||e.contains("expected variable name")||e.contains("expected '='")||e.contains("expected function name")||e.contains("expected import")=>return Ok(false),Err(e)=>return Err(e)};
+    let mut i=Interpreter::new();i.execute_from(&program,base)?;Ok(true)
 }
 #[cfg(test)]
 mod tests{
