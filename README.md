@@ -182,13 +182,13 @@ GitHub Actions runs checks, language tests, and a release build for pushes and p
 
 Mountain is migrating to its own Rust implementation. The native frontend in `src/native.rs` contains a lexer, source-positioned tokens, AST, parser, values, and a tree-walking interpreter. Its current native subset includes variables, constants, expressions, functions, recursion, returns, lexical scopes, lists, dictionaries, if/else, while, for-in loops, break/continue, and trailing default parameters.
 
-**Important compatibility boundary:** Rhai is still used for imports and syntax/features not yet supported by the native frontend. The existing Grain bytecode compiler/VM is also still Rhai-based. Native bytecode compilation and full Rhai removal are not complete. Do not treat the language migration as finished until the interpreter and VM pass the same conformance suite and CI is green.
+**Important compatibility boundary:** Native imports are implemented for local `.mtn` modules. Rhai is still used for other syntax and standard-library compatibility features not yet supported by the native frontend. The existing CLI `compile`/`exec` path still uses Grain and Rhai. The Mountain-owned VM remains a separate experimental subset. Native bytecode compilation and full Rhai removal are not complete. Do not treat the language migration as finished until the interpreter and VM pass the same conformance suite and CI is green.
 
 ## Building bots, websites, and apps
 
 Mountain's long-term goal is to support general-purpose applications, including bots for Discord, Yapper.website, baff.gg, Mountain/RustDactyl hosting, and Tallo.chat, plus websites, APIs, and application backends.
 
-Those platform SDKs and the async/web runtime are **planned**, not currently available as working built-in APIs. Each service will need its own adapter, tested against that service's actual API. See:
+Experimental Rust-side modules now exist for a shared async bot router, Discord REST, baff.gg REST/WebSocket connection, Yapper.website REST/event polling, HTTP JSON requests, Axum routing/server, and SQLite. They are not yet exposed as Mountain-language built-ins and are not complete production bot runtimes. RustDactyl deployment and Tallo.chat remain unimplemented pending their exact platform contracts. See:
 
 - [Implementation status](docs/IMPLEMENTATION_STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
