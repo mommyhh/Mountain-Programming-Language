@@ -323,12 +323,8 @@ fn source_base(path: &Path) -> PathBuf {
 }
 
 fn run_source(source: &str, filename: &str, base: &Path) -> Result<(), String> {
-    // Prefer Mountain's own frontend for its supported core syntax. The Rhai
-    // engine remains a compatibility fallback while the native runtime grows.
-    match native::run(source).map_err(|e| format!("{filename}: {e}"))? {
-        true => return Ok(()),
-        false => {}
-    }
+    // This path is the Rhai compatibility runtime. Native execution is tried
+    // against the unexpanded source before compatibility transforms are applied.
     let engine = make_engine(base);
     let mut scope = Scope::new();
     engine.run_with_scope(&mut scope, source)
@@ -601,8 +597,14 @@ fn main() {
                 let source = fs::read_to_string(&input)
                     .map_err(|e| format!("{}: {e}", input.display()))?;
                 let base = source_base(&input);
-                let engine = make_engine(&base);
                 let source = normalize_source(&source);
+                if args[1] == "run" {
+                    match native::run(&source).map_err(|e| format!("{}: {e}", input.display()))? {
+                        true => return Ok(()),
+                        false => {}
+                    }
+                }
+                let engine = make_engine(&base);
                 let source = strip_type_annotations(&source)?;
                 let source = expand_default_parameters(&source)?;
                 let ast = engine.compile(&source)
