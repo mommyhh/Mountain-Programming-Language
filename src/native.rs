@@ -11,7 +11,7 @@ pub struct Span { pub start: usize, pub end: usize, pub line: usize, pub column:
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
     Ident(String), Number(f64), String(String),
-    Let, Const, True, False, Null, If, Else, While, Print,
+    Let, Const, True, False, Null, If, Else, While, Print, Fn, For, Import, Return, Break, Continue, In,
     Plus, Minus, Star, Slash, Percent,
     Equal, EqualEqual, Bang, BangEqual, Less, LessEqual, Greater, GreaterEqual,
     AndAnd, OrOr, LeftParen, RightParen, LeftBrace, RightBrace,
@@ -41,7 +41,7 @@ impl<'a> Lexer<'a> {
             let (start,line,column)=(self.index,self.line,self.column);
             let kind=if c.is_ascii_alphabetic() || c=='_' {
                 let mut word=String::new(); while self.peek().is_ascii_alphanumeric() || self.peek()=='_' {word.push(self.advance());}
-                match word.as_str() {"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"while"=>TokenKind::While,"print"=>TokenKind::Print,_=>TokenKind::Ident(word)}
+                match word.as_str() {"let"=>TokenKind::Let,"const"=>TokenKind::Const,"true"=>TokenKind::True,"false"=>TokenKind::False,"null"=>TokenKind::Null,"if"=>TokenKind::If,"else"=>TokenKind::Else,"while"=>TokenKind::While,"print"=>TokenKind::Print,"fn"=>TokenKind::Fn,"for"=>TokenKind::For,"import"=>TokenKind::Import,"return"=>TokenKind::Return,"break"=>TokenKind::Break,"continue"=>TokenKind::Continue,"in"=>TokenKind::In,_=>TokenKind::Ident(word)}
             } else if c.is_ascii_digit() {
                 let mut n=String::new(); while self.peek().is_ascii_digit(){n.push(self.advance());}
                 if self.peek()=='.' && self.peek_next().is_ascii_digit(){n.push(self.advance());while self.peek().is_ascii_digit(){n.push(self.advance());}}
