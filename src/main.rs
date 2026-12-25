@@ -127,6 +127,9 @@ fn normalize_source(source: &str) -> String {
             i += 1;
             continue;
         }
+        if c == '#' && i + 1 < chars.len() && chars[i + 1] == '{' {
+            out.push('#'); out.push('{'); i += 2; continue;
+        }
         if c == '#' || (c == '/' && i + 1 < chars.len() && chars[i + 1] == '/') {
             out.push('/'); out.push('/');
             if c == '/' { i += 2; } else { i += 1; }
