@@ -18,7 +18,7 @@ This document distinguishes features implemented in the current Rust executable 
 
 ## Not yet implemented
 
-- A complete replacement for Rhai: the native lexer, parser, AST, and interpreter now handle a core subset, while unsupported syntax still falls back to Rhai. Native bytecode/compiler is not yet implemented.
+- A complete replacement for Rhai: the native lexer, parser, AST, and interpreter handle the currently supported subset below, while unsupported syntax still falls back to Rhai. Native bytecode/compiler is not yet implemented.
 - Full static type inference and checking, typed function signatures, generics, and interfaces/traits.
 - Classes, constructors, methods, inheritance, and polymorphism.
 - Pattern matching.
@@ -38,11 +38,11 @@ The first Mountain-owned frontend lives in `src/native.rs` and includes:
 - A native value model and tree-walking interpreter.
 - Initial tests for tokenization, AST construction, evaluation, and constant reassignment.
 
-The executable now tries the native interpreter first for this supported core syntax. If the source uses syntax not yet implemented by the native frontend (such as functions, collections, imports, or for-loops), execution continues through the Rhai compatibility runtime. This is an incremental migration, not a full Rhai removal. Grain bytecode compilation still uses the existing Rhai AST.
+The executable now tries the native interpreter first for this supported core syntax. Native functions, returns, recursion, lexical scopes, lists, and dictionaries are supported. Syntax not yet implemented by the native frontend (such as imports, for-loops, break/continue, default parameters, and advanced standard-library features) continues through the Rhai compatibility runtime. This is an incremental migration, not a full Rhai removal. Grain bytecode compilation still uses the existing Rhai AST.
 
 ## Remaining migration work
 
-- Expand native syntax and runtime support for functions, returns, lexical scopes, collections, modules, loops, and type annotations.
-- Preserve and port the existing language conformance tests to the native interpreter.
+- Expand native syntax and runtime support for modules, for-loops, break/continue, default parameters, and type annotations.
+- Continue porting the existing language conformance tests to the native interpreter; the core tests for logic, functions, recursion, lexical scopes, lists, dictionaries, while-loops, and collection helpers now run against the native implementation. Rhai-only compatibility tests remain clearly separated.
 - Add native diagnostics with source spans throughout parsing and evaluation.
 - Build a Mountain-owned bytecode format, compiler, and VM before removing Grain/Rhai dependencies.
