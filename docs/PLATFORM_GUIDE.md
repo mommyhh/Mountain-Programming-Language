@@ -2,7 +2,7 @@
 
 Mountain is being designed as a general-purpose language rather than a Discord-only scripting language.
 
-## Planned bot targets
+## Bot targets and current status
 
 - Discord
 - Yapper.website
@@ -10,9 +10,9 @@ Mountain is being designed as a general-purpose language rather than a Discord-o
 - Mountain hosting at mountain.rustdactyl.tech
 - Tallo.chat
 
-These are separate platforms. Each needs a dedicated adapter that matches its own API, authentication, event model, rate limits, and permissions. A common bot interface can make shared tasks easier, but it must not pretend every platform supports the same features.
+These are separate platforms. Experimental Rust-side adapters now exist for Discord HTTP message operations, baff.gg REST + authenticated gateway connection, and Yapper.website REST + long-poll events. The shared async command router can use these adapters for sending replies. These are not yet complete production bot runtimes: Discord Gateway lifecycle, baff.gg reconnect/heartbeat and event dispatch, and Yapper event-to-command dispatch remain unfinished. RustDactyl is a deployment target rather than a chat API adapter and needs its actual hosting contract. Tallo.chat remains unimplemented until its correct developer/API documentation is supplied.
 
-## Planned shared bot API
+## Experimental shared bot API
 
 The future bot core is expected to cover:
 
@@ -24,11 +24,11 @@ The future bot core is expected to cover:
 - Mock clients and test events for local development.
 - Structured logs with secrets redacted.
 
-The names and syntax of the final APIs are not frozen. No built-in SDK should be considered available until it is implemented and documented with a runnable example.
+Rust APIs currently exist in `src/bot.rs` and `src/adapters/`. They are experimental and are not yet exposed to `.mtn` scripts. The names and syntax of the final language APIs are not frozen.
 
-## Planned web and application APIs
+## Experimental web and application APIs
 
-The web runtime is expected to grow support for:
+The Rust-side web core now has parameterised routes, middleware, response helpers, and an Axum HTTP server with a 2 MiB request-body cap. It is not yet exposed to `.mtn` programs. Remaining web work includes:
 
 - HTTP routing and request/response objects.
 - Middleware, JSON APIs, HTML rendering, and static files.
