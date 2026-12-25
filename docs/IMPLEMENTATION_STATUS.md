@@ -46,3 +46,7 @@ The executable now tries the native interpreter first for this supported core sy
 - Continue porting the existing language conformance tests to the native interpreter; the core tests for logic, functions, recursion, lexical scopes, lists, dictionaries, while-loops, and collection helpers now run against the native implementation. Rhai-only compatibility tests remain clearly separated.
 - Add native diagnostics with source spans throughout parsing and evaluation.
 - Finish the versioned Mountain bytecode format, compiler, verifier, serializer, loader, and VM before removing Grain/Rhai dependencies.
+
+## Current verification
+
+The native import and bytecode work is still experimental. The latest CI run before the string-concatenation fix failed during compilation; a follow-up fix has been committed and must be re-verified before this work is considered passing.
