@@ -62,3 +62,13 @@ mod tests {
         assert!(DiscordClient::with_api_base("token", "http://127.0.0.1:9001/").is_ok());
     }
 }
+
+ 
+impl crate::bot::PlatformAdapter for DiscordClient {
+    fn platform_id(&self) -> &'static str { "discord" }
+    async fn send_message(&self, message: crate::bot::OutgoingMessage) -> Result<String, String> {
+        let result = DiscordClient::send_message(self, &message.channel_id, &message.content).await?;
+        result.get("id").and_then(Value::as_str).map(str::to_owned)
+            .ok_or_else(|| "Discord message response did not contain an ID".into())
+    }
+}
