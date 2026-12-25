@@ -205,7 +205,6 @@ pub fn run(source:&str)->Result<bool,String>{
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn eval(src:&str)->Result<Value,String>{let p=parse(src)?;let mut i=Interpreter::new();i.execute(&p)?;Ok(i.lookup("_result").unwrap_or(Value::Null))}
     #[test]fn lexer_tracks_positions(){let t=Lexer::new("let x = 2;").tokenize().unwrap();assert!(matches!(t[0].kind,TokenKind::Let));assert_eq!(t[0].span.column,1);}
     #[test]fn parser_builds_native_ast(){assert_eq!(parse("let x = [1, 2]; fn f(a) { return a; }").unwrap().statements.len(),2);}
     #[test]fn native_functions_and_returns_work(){let p=parse("fn twice(x) { x * 2 }; let answer = twice(21);").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("answer"),Some(Value::Number(42.0)));}
