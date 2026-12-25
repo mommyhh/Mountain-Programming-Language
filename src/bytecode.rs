@@ -9,7 +9,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug)]
 pub enum Op {
     Constant(Value), Load(String), Store(String), Pop, Print,
-    Unary(TokenKind), Binary(TokenKind), MakeList(usize), MakeDict(Vec<String>), Index,
+    Unary(TokenKind), Binary(TokenKind), ToBool, MakeList(usize), MakeDict(Vec<String>), Index,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize), Halt,
 }
 
@@ -92,6 +92,7 @@ impl Compiler {
                     self.expression(left)?;
                     let no = self.emit(Op::JumpIfFalse(usize::MAX));
                     self.expression(right)?;
+                    self.emit(Op::ToBool);
                     let end = self.emit(Op::Jump(usize::MAX));
                     self.patch(no, self.code.len());
                     self.emit(Op::Constant(Value::Bool(false)));
@@ -149,6 +150,7 @@ impl Vm {
                         _ => return Err("invalid unary operand in bytecode".into()),
                     });
                 }
+                Op::ToBool => { let value = pop(&mut stack)?; stack.push(Value::Bool(truthy(&value))); }
                 Op::Binary(op) => {
                     let right = pop(&mut stack)?;
                     let left = pop(&mut stack)?;
