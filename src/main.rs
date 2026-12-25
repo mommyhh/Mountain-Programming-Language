@@ -1,4 +1,10 @@
 mod native;
+mod bytecode;
+mod bot;
+mod web;
+mod adapters;
+mod network;
+mod database;
 
 use rhai::{grain::{Compiler, Program, Vm}, module_resolvers::FileModuleResolver, Dynamic, Engine, EvalAltResult, Scope};
 use std::{env, fs, io, path::{Path, PathBuf}, process};
@@ -120,6 +126,9 @@ fn normalize_source(source: &str) -> String {
             else if c == q { quote = None; }
             i += 1;
             continue;
+        }
+        if c == '#' && i + 1 < chars.len() && chars[i + 1] == '{' {
+            out.push('#'); out.push('{'); i += 2; continue;
         }
         if c == '#' || (c == '/' && i + 1 < chars.len() && chars[i + 1] == '/') {
             out.push('/'); out.push('/');
@@ -592,6 +601,20 @@ fn main() {
                 Ok(())
             }
             "pkg" => package_command(&args[2..]),
+            "debug-bytecode" if args.len() == 3 => {
+                let input = PathBuf::from(&args[2]);
+                let source = fs::read_to_string(&input).map_err(|e| format!("{}: {e}", input.display()))?;
+                let source = normalize_source(&source);
+                let program = native::parse(&source).map_err(|e| format!("{}: {e}", input.display()))?;
+                let chunk = bytecode::Compiler::compile(&program).map_err(|e| format!("{}: {e}", input.display()))?;
+                let mut vm = bytecode::Vm { trace_enabled: true, ..bytecode::Vm::default() };
+                vm.run(&chunk).map_err(|e| format!("{}: {e}", input.display()))?;
+                println!("Output:");
+                for line in vm.output { println!("{line}"); }
+                println!("\nInstruction trace:");
+                for line in vm.trace { println!("{line}"); }
+                Ok(())
+            }
             "run" | "check" | "compile" if args.len() == 3 => {
                 let input = PathBuf::from(&args[2]);
                 let source = fs::read_to_string(&input)
@@ -599,7 +622,7 @@ fn main() {
                 let base = source_base(&input);
                 let source = normalize_source(&source);
                 if args[1] == "run" {
-                    match native::run(&source).map_err(|e| format!("{}: {e}", input.display()))? {
+                    match native::run_from(&source, &base).map_err(|e| format!("{}: {e}", input.display()))? {
                         true => return Ok(()),
                         false => {}
                     }
@@ -700,6 +723,16 @@ mod tests {
     }
 
     #[test]
+    fn for_loops_break_and_continue_work_natively() {
+        assert_eq!(native_value("let total = 0; for n in [1, 2, 3, 4, 5] { if n == 2 { continue; } if n == 5 { break; } total = total + n; }", "total"), native::Value::Number(8.0));
+    }
+
+    #[test]
+    fn native_default_parameters_work() {
+        assert_eq!(native_value("fn greet(name, suffix = \"!\") { name + suffix } let result = greet(\"Mountain\");", "result"), native::Value::String("Mountain!".into()));
+    }
+
+    #[test]
     fn native_collection_helpers_work() {
         assert_eq!(native_value("let xs = push([1, 2], 3); let count = len(xs);", "count"), native::Value::Number(3.0));
         assert_eq!(native_value(r#"let data = #{first: 1, second: 2}; let names = keys(data); let count = len(names);"#, "count"), native::Value::Number(2.0));
@@ -710,10 +743,8 @@ mod tests {
     fn engine() -> Engine { make_engine(Path::new(".")) }
 
     #[test]
-    fn legacy_default_parameters_and_tuples_work() {
+    fn legacy_tuple_helpers_work() {
         let e = engine();
-        let source = expand_default_parameters("fn greet(name, punctuation = \"!\") { name + punctuation }; greet(\"Mountain\")").unwrap();
-        assert_eq!(e.eval::<String>(&source).unwrap(), "Mountain!");
         assert_eq!(e.eval::<i64>("tuple_get(tuple([10, 20, 30]), 1)").unwrap(), 20);
         assert_eq!(e.eval::<i64>("tuple_len(tuple([1, 2, 3]))").unwrap(), 3);
         assert_eq!(e.eval::<String>("type(tuple([1, 2]))").unwrap(), "tuple");

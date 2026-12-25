@@ -9,15 +9,17 @@ use std::collections::HashMap;
 #[derive(Clone, Debug)]
 pub enum Op {
     Constant(Value), Load(String), Store(String), Pop, Print,
-    Unary(TokenKind), Binary(TokenKind), MakeList(usize), MakeDict(Vec<String>), Index,
-    Jump(usize), JumpIfFalse(usize), Halt,
+    Unary(TokenKind), Binary(TokenKind), ToBool, MakeList(usize), MakeDict(Vec<String>), Index,
+    Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize), Halt,
 }
 
 #[derive(Clone, Debug)]
 pub struct Chunk { pub code: Vec<Op> }
 
 #[derive(Default)]
-pub struct Compiler { code: Vec<Op>, loops: Vec<Vec<usize>> }
+pub struct Compiler { code: Vec<Op>, loops: Vec<LoopPatch> }
+#[derive(Default)]
+struct LoopPatch { start: usize, breaks: Vec<usize> }
 
 impl Compiler {
     pub fn compile(program: &Program) -> Result<Chunk, String> {
@@ -29,7 +31,7 @@ impl Compiler {
 
     fn emit(&mut self, op: Op) -> usize { let at = self.code.len(); self.code.push(op); at }
     fn patch(&mut self, at: usize, target: usize) {
-        match &mut self.code[at] { Op::Jump(v) | Op::JumpIfFalse(v) => *v = target, _ => unreachable!() }
+        match &mut self.code[at] { Op::Jump(v) | Op::JumpIfFalse(v) | Op::JumpIfTrue(v) => *v = target, _ => unreachable!() }
     }
 
     fn statement(&mut self, s: &Stmt) -> Result<(), String> {
@@ -54,25 +56,24 @@ impl Compiler {
                 let start = self.code.len();
                 self.expression(condition)?;
                 let exit = self.emit(Op::JumpIfFalse(usize::MAX));
-                self.loops.push(Vec::new());
+                self.loops.push(LoopPatch { start, breaks: Vec::new() });
                 self.statement(body)?;
                 self.emit(Op::Jump(start));
                 let end = self.code.len();
                 self.patch(exit, end);
-                for jump in self.loops.pop().unwrap() { self.patch(jump, end); }
+                for jump in self.loops.pop().unwrap().breaks { self.patch(jump, end); }
             }
             Stmt::Break => {
                 if self.loops.is_empty() { return Err("break outside loop".into()); }
                 let jump = self.emit(Op::Jump(usize::MAX));
-                self.loops.last_mut().unwrap().push(jump);
+                self.loops.last_mut().unwrap().breaks.push(jump);
             }
             Stmt::Continue => {
                 if self.loops.is_empty() { return Err("continue outside loop".into()); }
-                // Continue targets are represented by the active loop's
-                // condition address, stored as the first sentinel jump.
-                return Err("continue bytecode is not yet supported by this VM version".into());
+                let target = self.loops.last().unwrap().start;
+                self.emit(Op::Jump(target));
             }
-            Stmt::Function { .. } | Stmt::For { .. } | Stmt::Return(_) =>
+            Stmt::Function { .. } | Stmt::For { .. } | Stmt::Import(_) | Stmt::Return(_) =>
                 return Err("this construct is not yet supported by the native bytecode compiler".into()),
         }
         Ok(())
@@ -87,7 +88,24 @@ impl Compiler {
             Expr::Variable(name) => { self.emit(Op::Load(name.clone())); }
             Expr::Unary(op, value) => { self.expression(value)?; self.emit(Op::Unary(op.clone())); }
             Expr::Binary(left, op, right) => {
-                self.expression(left)?; self.expression(right)?; self.emit(Op::Binary(op.clone()));
+                if matches!(op, TokenKind::AndAnd) {
+                    self.expression(left)?;
+                    let no = self.emit(Op::JumpIfFalse(usize::MAX));
+                    self.expression(right)?;
+                    self.emit(Op::ToBool);
+                    let end = self.emit(Op::Jump(usize::MAX));
+                    self.patch(no, self.code.len());
+                    self.emit(Op::Constant(Value::Bool(false)));
+                    self.patch(end, self.code.len());
+                } else if matches!(op, TokenKind::OrOr) {
+                    self.expression(left)?;
+                    let yes = self.emit(Op::JumpIfTrue(usize::MAX));
+                    self.expression(right)?;
+                    let end = self.emit(Op::Jump(usize::MAX));
+                    self.patch(yes, self.code.len());
+                    self.emit(Op::Constant(Value::Bool(true)));
+                    self.patch(end, self.code.len());
+                } else { self.expression(left)?; self.expression(right)?; self.emit(Op::Binary(op.clone())); }
             }
             Expr::List(items) => {
                 for item in items { self.expression(item)?; }
@@ -107,7 +125,7 @@ impl Compiler {
 }
 
 #[derive(Default)]
-pub struct Vm { pub globals: HashMap<String, Value>, pub output: Vec<String> }
+pub struct Vm { pub globals: HashMap<String, Value>, pub output: Vec<String>, pub trace_enabled: bool, pub trace: Vec<String> }
 
 impl Vm {
     pub fn run(&mut self, chunk: &Chunk) -> Result<(), String> {
@@ -117,6 +135,7 @@ impl Vm {
         while ip < chunk.code.len() {
             steps += 1;
             if steps > 10_000_000 { return Err("bytecode instruction limit exceeded".into()); }
+            if self.trace_enabled { self.trace.push(format!("{ip:06} {:?} stack={}", chunk.code[ip], stack.len())); }
             match &chunk.code[ip] {
                 Op::Constant(v) => stack.push(v.clone()),
                 Op::Load(name) => stack.push(self.globals.get(name).cloned().ok_or_else(|| format!("undefined variable '{name}'"))?),
@@ -131,6 +150,7 @@ impl Vm {
                         _ => return Err("invalid unary operand in bytecode".into()),
                     });
                 }
+                Op::ToBool => { let value = pop(&mut stack)?; stack.push(Value::Bool(truthy(&value))); }
                 Op::Binary(op) => {
                     let right = pop(&mut stack)?;
                     let left = pop(&mut stack)?;
@@ -158,6 +178,7 @@ impl Vm {
                 }
                 Op::Jump(target) => { ip = *target; continue; }
                 Op::JumpIfFalse(target) => { if !truthy(&pop(&mut stack)?) { ip = *target; continue; } }
+                Op::JumpIfTrue(target) => { if truthy(&pop(&mut stack)?) { ip = *target; continue; } }
                 Op::Halt => return Ok(()),
             }
             ip += 1;
@@ -182,7 +203,7 @@ fn binary(op: &TokenKind, a: Value, b: Value) -> Result<Value, String> {
         (Slash, _, Value::Number(b)) if b == 0.0 => return Err("division by zero".into()),
         (Slash, Value::Number(a), Value::Number(b)) => Value::Number(a/b),
         (Percent, Value::Number(a), Value::Number(b)) if b != 0.0 => Value::Number(a%b),
-        (Plus, Value::String(a), Value::String(b)) => Value::String(a + &b),
+        (Plus, Value::String(a), Value::String(b)) => Value::String(a + b.as_str()),
         (Plus, Value::List(mut a), Value::List(b)) => { a.extend(b); Value::List(a) },
         (EqualEqual, a, b) => Value::Bool(a == b),
         (BangEqual, a, b) => Value::Bool(a != b),
@@ -225,6 +246,21 @@ mod tests {
         let vm = execute("let xs = [2, 3]; let d = #{name: \"Mountain\"}; print(xs[1]); print(d[\"name\"]);");
         assert_eq!(vm.output, vec!["3", "Mountain"]);
     }
+    #[test]
+    fn compiles_continue_and_short_circuit_logic() {
+        let vm = execute("let n = 0; let sum = 0; while n < 5 { n = n + 1; if n == 2 { continue; } sum = sum + n; } if false and (1 / 0 == 0) { print(\"bad\"); } else { print(sum); }");
+        assert_eq!(vm.output, vec!["13"]);
+    }
+    #[test]
+    fn vm_trace_records_executed_instructions() {
+        let program = native::parse("let x = 1 + 2; print(x);").unwrap();
+        let chunk = Compiler::compile(&program).unwrap();
+        let mut vm = Vm { trace_enabled: true, ..Vm::default() };
+        vm.run(&chunk).unwrap();
+        assert!(vm.trace.iter().any(|line| line.contains("Constant")));
+        assert!(vm.trace.iter().any(|line| line.contains("Print")));
+    }
+
     #[test]
     fn rejects_unsupported_features_instead_of_falling_back() {
         let program = native::parse("fn greet() { print(\"hi\"); }").unwrap();

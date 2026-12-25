@@ -1,0 +1,41 @@
+{
+  "scopeName": "source.mountain",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#functions" },
+    { "include": "#constants" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.mountain", "match": "//.*$" },
+        { "name": "comment.line.number-sign.mountain", "match": "#(?!\\{).*?$" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.mountain",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.mountain", "match": "\\\\." }]
+    },
+    "numbers": {
+      "name": "constant.numeric.mountain",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+    },
+    "keywords": {
+      "name": "keyword.control.mountain",
+      "match": "\\b(if|elif|else|while|for|in|break|continue|fn|return|import|let|const|and|or|not)\\b"
+    },
+    "functions": {
+      "name": "entity.name.function.mountain",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "constants": {
+      "name": "constant.language.mountain",
+      "match": "\\b(true|false|null)\\b"
+    }
+  }
+}
