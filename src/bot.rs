@@ -85,6 +85,7 @@ impl<A: PlatformAdapter> Bot<A> {
     }
 
     pub fn commands_mut(&mut self) -> &mut CommandRegistry { &mut self.commands }
+    pub fn adapter(&self) -> &A { &self.adapter }
 
     pub async fn handle_message(&self, event: &MessageEvent) -> Result<Option<String>, String> {
         if event.platform != self.adapter.platform_id() {
