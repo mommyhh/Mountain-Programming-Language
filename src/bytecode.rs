@@ -200,7 +200,7 @@ fn binary(op: &TokenKind, a: Value, b: Value) -> Result<Value, String> {
         (Slash, _, Value::Number(b)) if b == 0.0 => return Err("division by zero".into()),
         (Slash, Value::Number(a), Value::Number(b)) => Value::Number(a/b),
         (Percent, Value::Number(a), Value::Number(b)) if b != 0.0 => Value::Number(a%b),
-        (Plus, Value::String(a), Value::String(b)) => Value::String(a + &b),
+        (Plus, Value::String(a), Value::String(b)) => Value::String(a + b.as_str()),
         (Plus, Value::List(mut a), Value::List(b)) => { a.extend(b); Value::List(a) },
         (EqualEqual, a, b) => Value::Bool(a == b),
         (BangEqual, a, b) => Value::Bool(a != b),
