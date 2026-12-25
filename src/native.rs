@@ -1,5 +1,5 @@
 //! Native Mountain lexer, parser, AST, values, and tree-walking interpreter.
-use std::collections::HashMap;
+use std::{collections::{HashMap, HashSet}, fs, path::{Path, PathBuf}};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span { pub start: usize, pub end: usize, pub line: usize, pub column: usize }
@@ -84,7 +84,7 @@ pub enum Stmt {
     Print(Expr), Expr(Expr), Block(Vec<Stmt>),
     If{condition:Expr,then_branch:Box<Stmt>,else_branch:Option<Box<Stmt>>},
     While{condition:Expr,body:Box<Stmt>},
-    Function{name:String,params:Vec<Parameter>,body:Vec<Stmt>}, For{name:String,iterable:Expr,body:Box<Stmt>}, Break, Continue, Return(Option<Expr>),
+    Function{name:String,params:Vec<Parameter>,body:Vec<Stmt>}, For{name:String,iterable:Expr,body:Box<Stmt>}, Import(String), Break, Continue, Return(Option<Expr>),
 }
 #[derive(Clone,Debug)]
 pub struct Parameter { pub name:String, pub default:Option<Expr> }
@@ -105,6 +105,7 @@ impl Parser {
     fn statement(&mut self)->Result<Stmt,String>{
         if self.take(&TokenKind::Let)||self.take(&TokenKind::Const){let constant=matches!(self.prev().kind,TokenKind::Const);let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected variable name"))};if !self.take(&TokenKind::Equal){return Err(self.error("expected '=' after variable name"));}let value=self.expression()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Let{name,value,constant});}
         if self.take(&TokenKind::Fn){let name=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected function name"))};if !self.take(&TokenKind::LeftParen){return Err(self.error("expected '(' after function name"));}let mut params=Vec::new();let mut saw_default=false;if !self.check(&TokenKind::RightParen){loop{let pname=match self.advance().kind{TokenKind::Ident(n)=>n,_=>return Err(self.error("expected parameter name"))};let default=if self.take(&TokenKind::Equal){saw_default=true;Some(self.expression()?)}else{if saw_default{return Err(self.error("parameters without defaults cannot follow default parameters"));}None};params.push(Parameter{name:pname,default});if !self.take(&TokenKind::Comma){break;}}}if !self.take(&TokenKind::RightParen){return Err(self.error("expected ')' after parameters"));}if !self.take(&TokenKind::LeftBrace){return Err(self.error("expected function body"));}let body=self.block_body()?;self.take(&TokenKind::Semicolon);return Ok(Stmt::Function{name,params,body});}
+        if self.take(&TokenKind::Import){let path=match self.advance().kind{TokenKind::String(path)=>path,_=>return Err(self.error("import expects a quoted module path"))};self.take(&TokenKind::Semicolon);return Ok(Stmt::Import(path));}
         if self.take(&TokenKind::Return){let value=if self.check(&TokenKind::Semicolon)||self.check(&TokenKind::RightBrace){None}else{Some(self.expression()?)};self.take(&TokenKind::Semicolon);return Ok(Stmt::Return(value));}
         if self.take(&TokenKind::Print){self.take(&TokenKind::LeftParen);let e=self.expression()?;self.take(&TokenKind::RightParen);self.take(&TokenKind::Semicolon);return Ok(Stmt::Print(e));}
         if self.take(&TokenKind::If){return self.conditional_after_keyword();}
@@ -162,12 +163,14 @@ impl std::fmt::Display for Value {fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->
 #[derive(Clone)]
 struct UserFunction { params:Vec<Parameter>, body:Vec<Stmt> }
 enum Flow { Next, Return(Value), Break, Continue }
-pub struct Interpreter { scopes:Vec<HashMap<String,Value>>, constants:Vec<HashMap<String,bool>>, functions:HashMap<String,UserFunction>, call_depth:usize, loop_depth:usize }
-impl Default for Interpreter {fn default()->Self{Self{scopes:vec![HashMap::new()],constants:vec![HashMap::new()],functions:HashMap::new(),call_depth:0,loop_depth:0}}}
+pub struct Interpreter { scopes:Vec<HashMap<String,Value>>, constants:Vec<HashMap<String,bool>>, functions:HashMap<String,UserFunction>, call_depth:usize, loop_depth:usize, loaded_modules:HashSet<PathBuf>, module_stack:Vec<PathBuf> }
+impl Default for Interpreter {fn default()->Self{Self{scopes:vec![HashMap::new()],constants:vec![HashMap::new()],functions:HashMap::new(),call_depth:0,loop_depth:0,loaded_modules:HashSet::new(),module_stack:Vec::new()}}}
 impl Interpreter {
     pub fn new()->Self{Self::default()}
     pub fn get(&self,name:&str)->Option<Value>{self.lookup(name)}
-    pub fn execute(&mut self,p:&Program)->Result<(),String>{for s in &p.statements{match self.statement(s)?{Flow::Next=>{},Flow::Return(_)=>return Err("return used outside a function".into()),Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())}}Ok(())}
+    pub fn execute(&mut self,p:&Program)->Result<(),String>{self.execute_from(p,&std::env::current_dir().map_err(|e|e.to_string())?)}
+    fn execute_from(&mut self,p:&Program,base:&Path)->Result<(),String>{for s in &p.statements{if let Stmt::Import(path)=s{self.load_module(path,base)?;continue;}match self.statement(s)?{Flow::Next=>{},Flow::Return(_)=>return Err("return used outside a function".into()),Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())}}Ok(())}
+    fn load_module(&mut self,path:&str,base:&Path)->Result<(),String>{let mut candidate=base.join(path);if candidate.extension().is_none(){candidate.set_extension("mtn");}let canonical=candidate.canonicalize().map_err(|e|format!("cannot import '{}': {e}",candidate.display()))?;if self.loaded_modules.contains(&canonical){return Ok(());}if self.module_stack.contains(&canonical){return Err(format!("circular import detected: {}",canonical.display()));}let source=fs::read_to_string(&canonical).map_err(|e|format!("cannot read module '{}': {e}",canonical.display()))?;let program=parse(&source)?;self.module_stack.push(canonical.clone());let result=self.execute_from(&program,canonical.parent().unwrap_or(base));self.module_stack.pop();if result.is_ok(){self.loaded_modules.insert(canonical);}result}
     fn declare(&mut self,n:&str,v:Value,c:bool)->Result<(),String>{let i=self.scopes.len()-1;if self.scopes[i].contains_key(n)||self.functions.contains_key(n){return Err(format!("'{n}' is already declared in this scope"));}self.scopes[i].insert(n.into(),v);self.constants[i].insert(n.into(),c);Ok(())}
     fn lookup(&self,n:&str)->Option<Value>{self.scopes.iter().rev().find_map(|s|s.get(n).cloned())}
     fn assign(&mut self,n:&str,v:Value)->Result<(),String>{for i in (0..self.scopes.len()).rev(){if self.scopes[i].contains_key(n){if self.constants[i].get(n)==Some(&true){return Err(format!("cannot assign to constant '{n}'"));}self.scopes[i].insert(n.into(),v);return Ok(());}}Err(format!("undefined variable '{n}'"))}
@@ -182,6 +185,7 @@ impl Interpreter {
         Stmt::For{name,iterable,body}=>{let values=match self.eval(iterable)?{Value::List(v)=>v,Value::String(v)=>v.chars().map(|c|Value::String(c.to_string())).collect(),Value::Dict(v)=>v.keys().cloned().map(Value::String).collect(),_=>return Err("for loop expects a list, string, or dictionary".into())};let mut count=0;self.loop_depth+=1;let result=(||{for value in values{self.scopes.push(HashMap::new());self.constants.push(HashMap::new());let iteration=(||{self.declare(name,value,false)?;self.statement(body)})();self.scopes.pop();self.constants.pop();match iteration?{Flow::Next|Flow::Continue=>{},Flow::Break=>break,flow@Flow::Return(_)=>return Ok(flow)}count+=1;if count>1_000_000{return Err("loop iteration limit exceeded".into());}}Ok(Flow::Next)})();self.loop_depth-=1;return result;},
         Stmt::Break=>{if self.loop_depth==0{return Err("break used outside a loop".into());}return Ok(Flow::Break);},
         Stmt::Continue=>{if self.loop_depth==0{return Err("continue used outside a loop".into());}return Ok(Flow::Continue);},
+        Stmt::Import(_)=>{},
         Stmt::Function{name,params,body}=>{if self.functions.contains_key(name)||self.lookup(name).is_some(){return Err(format!("'{name}' is already declared"));}self.functions.insert(name.clone(),UserFunction{params:params.clone(),body:body.clone()});},
         Stmt::Return(value)=>{if self.call_depth==0{return Err("return used outside a function".into());}return Ok(Flow::Return(if let Some(e)=value{self.eval(e)?}else{Value::Null}));}
     }Ok(Flow::Next)}
@@ -234,6 +238,7 @@ mod tests{
     #[test]fn lists_and_indexing_work(){let p=parse("let xs = [10, 20, 30]; let second = xs[1]; let longer = push(xs, 40);").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("second"),Some(Value::Number(20.0)));assert_eq!(i.lookup("longer"),Some(Value::List(vec![Value::Number(10.0),Value::Number(20.0),Value::Number(30.0),Value::Number(40.0)])));}
     #[test]fn dictionaries_and_lookup_work(){let p=parse("let user = #{name: \"Mountain\", level: 2}; let name = user[\"name\"];").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("name"),Some(Value::String("Mountain".into())));}
     #[test]fn function_locals_do_not_leak(){let p=parse("fn f(x) { let local = x + 1; return local; } let result = f(4);").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert!(i.lookup("local").is_none());assert_eq!(i.lookup("result"),Some(Value::Number(5.0)));}
+    #[test]fn imports_local_modules_once(){let root=std::env::temp_dir().join(format!("mountain-import-test-{}",std::process::id()));std::fs::create_dir_all(&root).unwrap();std::fs::write(root.join("helper.mtn"),"fn imported_value() { 42 }").unwrap();let program=parse("import \"helper\"; import \"helper.mtn\"; let answer = imported_value();").unwrap();let mut interpreter=Interpreter::new();interpreter.execute_from(&program,&root).unwrap();assert_eq!(interpreter.lookup("answer"),Some(Value::Number(42.0)));std::fs::remove_dir_all(root).unwrap();}
     #[test]fn return_outside_function_is_rejected(){let p=parse("return 3;").unwrap();let mut i=Interpreter::new();assert!(i.execute(&p).is_err());}
 
     #[test]fn native_for_loops_iterate_lists(){let p=parse("let total = 0; for n in [1, 2, 3] { total = total + n; }").unwrap();let mut i=Interpreter::new();i.execute(&p).unwrap();assert_eq!(i.lookup("total"),Some(Value::Number(6.0)));}
