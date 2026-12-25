@@ -180,7 +180,9 @@ GitHub Actions runs checks, language tests, and a release build for pushes and p
 
 ## Project architecture
 
-Mountain's Rust executable embeds the Rhai parser, interpreter, standard packages, and Grain compiler/VM. This is a pragmatic way to provide a complete working language feature set while Mountain evolves. It is not yet a completely independent parser or runtime written from scratch for Mountain.
+Mountain is migrating toward its own Rust frontend. The first native implementation is in `src/native.rs`: it contains a Mountain lexer, source-positioned tokens, AST, parser, runtime values, and tree-walking interpreter for a core subset (variables, constants, arithmetic, comparisons, booleans, print, blocks, if/else, and while). The executable tries this native interpreter first for supported programs.
+
+Rhai remains as a compatibility runtime for syntax not yet implemented natively, and the current Grain bytecode compiler/VM still depends on Rhai. The native frontend is therefore an initial migration milestone, not yet a complete replacement. See [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) for exact boundaries.
 
 ## License
 
